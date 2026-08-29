@@ -1,0 +1,762 @@
+<!doctype html>
+<html lang="cs">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>The Living Village — správa</title>
+<style>
+:root{
+  --bg:#101614; --panel:#171E1B; --panel2:#1E2724; --sunk:#0C110F;
+  --line:#28332F; --line2:#202A26;
+  --ink:#DFE7E3; --ink2:#9FB0AA; --ink3:#6B7C76;
+  --verd:#5FBFA3; --verd-d:#2F6E5E; --brass:#C7A354; --warn:#D4795A;
+  --amber:#D9A94A; --danger:#E0614A; --danger-d:#4E1F17;
+  --shadow:0 1px 2px rgba(0,0,0,.35),0 12px 30px -18px rgba(0,0,0,.8);
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);
+  font-family:Georgia,'Times New Roman',serif;font-size:15px;line-height:1.55}
+header{display:flex;align-items:baseline;gap:14px;padding:14px 22px;border-bottom:1px solid var(--line)}
+.brand{font-size:19px;font-weight:600}
+.brand em{font-style:normal;color:var(--verd);font-weight:400;font-size:13px;margin-left:8px}
+.clock{margin-left:auto;font-family:Archivo,Arial,sans-serif;font-size:12px;color:var(--ink2)}
+nav.tabs{display:flex;gap:2px;padding:0 22px;border-bottom:1px solid var(--line);flex-wrap:wrap}
+nav.tabs button{background:none;border:none;border-bottom:2px solid transparent;color:var(--ink3);
+  font-family:Archivo,Arial,sans-serif;font-size:13px;padding:11px 14px;cursor:pointer}
+nav.tabs button.on{color:var(--ink);border-bottom-color:var(--verd)}
+main{padding:18px 22px;max-width:1280px;margin:0 auto}
+.banner{background:var(--panel2);border:1px solid var(--verd-d);border-left:3px solid var(--verd);
+  border-radius:7px;padding:10px 14px;margin-bottom:18px;font-size:13.5px;color:var(--ink2)}
+.banner b{color:var(--verd)}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(360px,1fr));gap:14px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:9px;padding:14px 16px;box-shadow:var(--shadow)}
+.card h2{margin:0 0 10px;font-family:Archivo,Arial,sans-serif;font-size:11px;letter-spacing:.14em;
+  text-transform:uppercase;color:var(--ink3);font-weight:600}
+.stats{display:flex;flex-wrap:wrap;gap:14px 22px;margin-bottom:8px}
+.stat b{display:block;font-family:Archivo,Arial,sans-serif;font-size:20px;font-weight:600}
+.stat span{font-family:Archivo,Arial,sans-serif;font-size:11px;color:var(--ink3)}
+.stat b.warn{color:var(--amber)} .stat b.bad{color:var(--danger)} .stat b.good{color:var(--verd)}
+table{width:100%;border-collapse:collapse;font-size:13.5px}
+td,th{padding:4px 6px;text-align:left;border-bottom:1px solid var(--line2);vertical-align:middle}
+th{font-family:Archivo,Arial,sans-serif;font-size:10.5px;letter-spacing:.08em;text-transform:uppercase;color:var(--ink3);font-weight:600}
+td.n{text-align:right;font-family:Archivo,Arial,sans-serif;color:var(--ink2)}
+.tail{max-height:420px;overflow-y:auto}
+.tail .ev{padding:5px 0;border-bottom:1px solid var(--line2);font-size:13.5px}
+.tail .ev i{font-style:normal;font-family:Archivo,Arial,sans-serif;font-size:11px;color:var(--ink3);margin-right:8px}
+.wide{grid-column:1/-1}
+button.act{font-family:Archivo,Arial,sans-serif;font-size:13px;border-radius:7px;border:1px solid var(--verd-d);
+  background:var(--panel2);color:var(--verd);padding:7px 14px;cursor:pointer}
+button.act:hover{border-color:var(--verd)}
+button.act[disabled]{opacity:.55;cursor:wait}
+button.quiet{background:none;border:1px solid transparent;color:var(--ink3);padding:3px 8px;border-radius:6px;
+  font-family:Archivo,Arial,sans-serif;font-size:11.5px;cursor:pointer}
+button.quiet:hover{color:var(--warn)}
+button.quiet.link:hover{color:var(--verd)}
+input,select,textarea{font:inherit;font-size:13.5px;background:var(--sunk);color:var(--ink);
+  border:1px solid var(--line);border-radius:7px;padding:7px 10px;width:100%}
+textarea{font-family:ui-monospace,Consolas,monospace;font-size:12.5px;min-height:96px}
+label{font-family:Archivo,Arial,sans-serif;font-size:11px;color:var(--ink3);display:block;margin:8px 0 3px}
+.row2{display:grid;grid-template-columns:1fr 1fr;gap:0 12px}
+.row3{display:grid;grid-template-columns:1fr 1fr 1fr;gap:0 12px}
+.findings{margin-top:10px}
+.finding{border:1px solid var(--danger-d);border-left:3px solid var(--danger);border-radius:7px;
+  background:rgba(224,97,74,.06);padding:8px 12px;margin-bottom:8px;font-size:13px}
+.finding.warnf{border-color:var(--line);border-left-color:var(--amber);background:rgba(217,169,74,.05)}
+.finding i{font-style:normal;font-family:Archivo,Arial,sans-serif;font-size:10.5px;color:var(--ink3);
+  display:block;margin-bottom:2px;letter-spacing:.06em;text-transform:uppercase}
+.okmsg{border:1px solid var(--verd-d);border-left:3px solid var(--verd);border-radius:7px;
+  background:rgba(95,191,163,.06);padding:8px 12px;margin-top:10px;font-size:13px;color:var(--verd)}
+.note{font-size:12.5px;color:var(--ink3);margin:4px 0 10px}
+.note b{color:var(--brass);font-weight:600}
+#login{max-width:380px;margin:80px auto}
+.hint{font-family:Archivo,Arial,sans-serif;font-size:11.5px;color:var(--ink3);margin-top:8px}
+.err{color:var(--danger);font-size:13px;margin-top:8px}
+.hidden{display:none!important}
+/* thumbnails + lightbox */
+.th{width:40px;height:40px;border-radius:8px;border:1px solid var(--line);background:var(--sunk);
+  display:inline-block;overflow:hidden;vertical-align:middle;cursor:pointer;flex:none}
+.th img{width:100%;height:100%;object-fit:cover;display:block}
+.th.mini{width:36px;height:36px}
+#lightbox{position:fixed;inset:0;background:rgba(6,10,8,.88);z-index:60;display:flex;
+  flex-direction:column;align-items:center;justify-content:center;gap:12px;cursor:pointer}
+#lightbox img{max-height:80vh;max-width:92vw;border-radius:10px;border:1px solid var(--line);box-shadow:var(--shadow)}
+#lb-cap{font-family:Archivo,Arial,sans-serif;font-size:12.5px;color:var(--ink2)}
+/* mind badges */
+.badge{font-family:Archivo,Arial,sans-serif;font-size:10px;letter-spacing:.05em;padding:1px 8px;
+  border-radius:9px;border:1px solid var(--line);color:var(--ink2);white-space:nowrap}
+.b-human{color:var(--brass);border-color:rgba(199,163,84,.5)}
+.b-native{color:var(--verd);border-color:var(--verd-d)}
+.b-external{color:var(--warn);border-color:rgba(212,121,90,.5)}
+/* usage expander */
+.usage{background:var(--sunk);border-radius:7px;padding:8px 12px;margin:4px 0;font-size:13px}
+.usage .tot{font-family:Archivo,Arial,sans-serif;font-size:11.5px;color:var(--ink2);margin-bottom:6px}
+.usage .tot b{color:var(--brass)}
+/* generator */
+.rootbox{font-family:ui-monospace,Consolas,monospace;font-size:12px;color:var(--ink2);
+  background:var(--sunk);border:1px solid var(--line);border-radius:7px;padding:10px 12px;white-space:pre-wrap;word-break:break-word}
+.rootbox b{color:var(--verd);font-weight:600}
+.preview{max-width:100%;border-radius:10px;border:1px solid var(--line);margin-top:10px;display:block}
+.promptshow{font-family:ui-monospace,Consolas,monospace;font-size:11.5px;color:var(--ink3);
+  margin-top:8px;word-break:break-word}
+.promptshow b{color:var(--brass)}
+.selrow{display:flex;gap:8px;align-items:center}
+.selrow select{flex:1}
+.listwrap{max-height:420px;overflow:auto;margin-top:8px}
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">The Living Village <em>správa</em></div>
+  <div class="clock" id="clock"></div>
+  <button class="quiet link" id="togame" style="display:none">Do hry</button>
+  <button class="quiet" id="signout" style="display:none">odhlásit</button>
+</header>
+
+<div id="login">
+  <div class="card">
+    <h2>Přihlášení správce</h2>
+    <label>e-mail</label><input id="li-email" type="email" autocomplete="username">
+    <label>heslo</label><input id="li-pass" type="password" autocomplete="current-password">
+    <div style="margin-top:12px"><button class="act" id="li-go">Přihlásit</button></div>
+    <div class="err" id="li-err"></div>
+    <div class="hint">Dovnitř smí jen účet s rolí správce. Hráče odmítne každá cesta za těmito dveřmi.</div>
+  </div>
+</div>
+
+<div id="app" class="hidden">
+<nav class="tabs" id="mainTabs">
+  <button data-tab="prehled" class="on">Přehled</button>
+  <button data-tab="predmety">Předměty</button>
+  <button data-tab="recepty">Recepty</button>
+  <button data-tab="stavby">Stavby</button>
+  <button data-tab="mista">Místa</button>
+  <button data-tab="obrazky">Obrázky</button>
+</nav>
+<main>
+
+<!-- ======================= PŘEHLED ======================= -->
+<section id="sec-prehled">
+  <div class="banner" id="truth-banner"><b>Pravda, záměrně.</b> <span id="truth-text"></span></div>
+  <div class="grid">
+    <div class="card"><h2>Obyvatelstvo</h2>
+      <div class="stats" id="pop-stats"></div>
+      <table id="pop-deaths"></table>
+    </div>
+    <div class="card"><h2>Jídlo</h2>
+      <div class="stats" id="food-stats"></div>
+      <table id="food-goods"></table>
+      <h2 style="margin-top:12px">Kdo drží nejvíc</h2>
+      <table id="food-holders"></table>
+    </div>
+    <div class="card"><h2>Hospodářství</h2>
+      <div class="stats" id="eco-stats"></div>
+      <h2 style="margin-top:12px">Nejtěžší měšce</h2>
+      <table id="eco-purses"></table>
+    </div>
+    <div class="card"><h2>Společnost</h2>
+      <div class="stats" id="soc-stats"></div>
+      <div class="row2">
+        <table id="soc-castes"></table>
+        <table id="soc-bonds"></table>
+      </div>
+    </div>
+    <div class="card"><h2>Rány osudu</h2>
+      <div class="stats" id="shock-stats"></div>
+    </div>
+    <div class="card"><h2>Obsah světa</h2>
+      <div class="stats" id="content-stats"></div>
+    </div>
+    <div class="card wide"><h2>Poslední události — 50</h2>
+      <div class="tail" id="tail"></div>
+    </div>
+  </div>
+</section>
+
+<!-- ======================= PŘEDMĚTY ======================= -->
+<section id="sec-predmety" class="hidden">
+  <div class="banner valbanner"></div>
+  <div class="grid">
+    <div class="card"><h2>Nový druh předmětu — definice, přes validátor</h2>
+      <div class="row2">
+        <div><label>id (zboží)</label><input id="it-id" placeholder="beer"></div>
+        <div><label>referenční cena (mince)</label><input id="it-price" type="number" step="0.1" value="1"></div>
+      </div>
+      <div class="row3">
+        <div><label>schopnosti (čárkou)</label><input id="it-caps" placeholder="food"></div>
+        <div><label>dní jídla na kus</label><input id="it-food" type="number" step="0.1" value="0"></div>
+        <div><label>přenosnost</label><input id="it-port" type="number" step="1" value="10"></div>
+      </div>
+      <div class="row2">
+        <div><label>zdroj (subsystém, prázdné = jen recepty)</label><input id="it-src" placeholder=""></div>
+        <div><label>zkáza (prázdné / spoils / rusts)</label><input id="it-decay" placeholder=""></div>
+      </div>
+      <div style="margin-top:12px">
+        <button class="act" data-publish="item-type">Vydat druh předmětu</button>
+        <button class="act" data-validate="item-type" style="border-color:var(--line);color:var(--ink2)">Nanečisto</button>
+      </div>
+      <div class="findings" id="out-item-type"></div>
+    </div>
+
+    <div class="card wide"><h2>Vydané předměty — vysloužit, nikdy mazat</h2>
+      <div class="note">Vysloužilý řádek zůstává v záznamu i s původem; jen přestane platit (ADR-0005).
+        Sloupec „kdo drží“ ukazuje pravdu světa — tohle je jediná stránka, kde se smí.</div>
+      <div class="listwrap"><table id="list-item-types"></table></div>
+    </div>
+  </div>
+</section>
+
+<!-- ======================= RECEPTY ======================= -->
+<section id="sec-recepty" class="hidden">
+  <div class="banner valbanner"></div>
+  <div class="grid">
+    <div class="card"><h2>Nový recept — definice, přes validátor</h2>
+      <div class="row3">
+        <div><label>id</label><input id="rc-id" placeholder="brew_beer"></div>
+        <div><label>režim</label><select id="rc-mode">
+          <option value="production">výroba (production)</option>
+          <option value="gathering">sběr (gathering)</option></select></div>
+        <div><label>vyžaduje schopnost</label><input id="rc-cap" placeholder="brewing"></div>
+      </div>
+      <div class="row2">
+        <div><label>vstupy — zboží:množství na řádek</label><textarea id="rc-in" placeholder="grain:2&#10;water:1"></textarea></div>
+        <div><label>výstupy — zboží:množství na řádek</label><textarea id="rc-out" placeholder="beer:3"></textarea></div>
+      </div>
+      <div class="row3">
+        <div><label>pracovníci</label><input id="rc-workers" type="number" value="1"></div>
+        <div><label>fáze práce</label><input id="rc-phases" type="number" value="1"></div>
+        <div><label>čerpá z půdy?</label><select id="rc-land"><option value="">ne</option><option value="1">ano</option></select></div>
+      </div>
+      <div style="margin-top:12px">
+        <button class="act" data-publish="recipe">Vydat recept</button>
+        <button class="act" data-validate="recipe" style="border-color:var(--line);color:var(--ink2)">Nanečisto</button>
+      </div>
+      <div class="findings" id="out-recipe"></div>
+    </div>
+
+    <div class="card wide"><h2>Vydané recepty — vysloužit, nikdy mazat</h2>
+      <div class="listwrap"><table id="list-recipes"></table></div>
+    </div>
+  </div>
+</section>
+
+<!-- ======================= STAVBY ======================= -->
+<section id="sec-stavby" class="hidden">
+  <div class="banner valbanner"></div>
+  <div class="grid">
+    <div class="card"><h2>Nový druh stavby + stupně — definice, přes validátor</h2>
+      <div class="row3">
+        <div><label>id (druh)</label><input id="bt-id" placeholder="brewery"></div>
+        <div><label>udílené schopnosti (čárkou)</label><input id="bt-caps" placeholder="brewing"></div>
+        <div><label>pracovní místa</label><input id="bt-slots" type="number" value="2"></div>
+      </div>
+      <div class="row3">
+        <div><label>mzda za směnu</label><input id="bt-wage" type="number" step="0.1" value="2"></div>
+        <div><label>výchozí mýto (0..1)</label><input id="bt-toll" type="number" step="0.05" value="0.2"></div>
+        <div><label>jen dospělí?</label><select id="bt-adult"><option value="">ne</option><option value="1">ano</option></select></div>
+      </div>
+      <div><label>nové schopnosti k založení (id:poznámka na řádek, volitelné)</label>
+        <textarea id="bt-newcaps" placeholder="brewing:z obilí a vody se dělá pivo"></textarea></div>
+      <div><label>stupně (pole JSON; ceny jsou mince/materiál/směny; priceEffect nejvýš ±0.25)</label>
+        <textarea id="bt-levels">[{"level":1,"costCoin":0,"costMaterials":{},"costWorkerPhases":0,"grantsSlots":0,"efficiency":1,"throughput":1,"priceEffect":0},
+ {"level":2,"costCoin":30,"costMaterials":{"wood":6},"costWorkerPhases":8,"grantsSlots":1,"efficiency":1,"throughput":1.25,"priceEffect":0.05}]</textarea></div>
+      <div style="margin-top:12px">
+        <button class="act" data-publish="building">Vydat druh stavby + stupně</button>
+        <button class="act" data-validate="building" style="border-color:var(--line);color:var(--ink2)">Nanečisto</button>
+      </div>
+      <div class="findings" id="out-building"></div>
+    </div>
+
+    <div class="card wide"><h2>Vydané druhy staveb</h2>
+      <div class="listwrap"><table id="list-building-types"></table></div>
+      <h2 style="margin-top:14px">Stupně staveb</h2>
+      <div class="listwrap"><table id="list-building-levels"></table></div>
+      <h2 style="margin-top:14px">Schopnosti</h2>
+      <div class="listwrap"><table id="list-capabilities"></table></div>
+    </div>
+  </div>
+</section>
+
+<!-- ======================= MÍSTA ======================= -->
+<section id="sec-mista" class="hidden">
+  <div class="banner"><b>Tohle není definice.</b> Zapisuje se rovnou do mapy: bez validátoru,
+    protože „tady stojí stavba“ je fakt, ne hospodářské pravidlo. Druh musí být už schválený
+    druh stavby; cesta musí někam vést. V záznamu událostí to zůstane s původem správce.</div>
+  <div class="grid">
+    <div class="card"><h2>Postavit místo — instance, výsada správce</h2>
+      <div class="row2">
+        <div><label>jméno (vlastní jméno)</label><input id="sp-name" placeholder="Starý pivovar"></div>
+        <div><label>druh (z druhů staveb)</label>
+          <div class="selrow"><select id="sp-kind"></select><span class="th mini" id="sp-kind-th"></span></div></div>
+      </div>
+      <div class="row3">
+        <div><label>majitel (živý, prázdné = bez majitele)</label>
+          <div class="selrow"><select id="sp-owner"><option value="">—</option></select><span class="th mini" id="sp-owner-th"></span></div></div>
+        <div><label>kraj</label><input id="sp-region" value="village"></div>
+        <div><label>cesta: fáze</label><input id="sp-phases" type="number" min="1" max="8" value="1"></div>
+      </div>
+      <div><label>napojit cestu na</label>
+        <div class="selrow"><select id="sp-connect"></select><span class="th mini" id="sp-connect-th"></span></div></div>
+      <div style="margin-top:12px"><button class="act" id="sp-go">Postavit</button></div>
+      <div class="findings" id="out-spawn"></div>
+    </div>
+
+    <div class="card wide"><h2>Co ve vsi stojí</h2>
+      <div class="listwrap"><table id="list-places"></table></div>
+    </div>
+  </div>
+</section>
+
+<!-- ======================= OBRÁZKY ======================= -->
+<section id="sec-obrazky" class="hidden">
+  <div class="banner"><b>Jeden svět, jedny barvy.</b> Kořen stylu je pevný — píšeš jen jádro:
+    co na obrázku je. Rám podle druhu a čtyři věty kořene se připojí na serveru, aby každý
+    nový obrázek patřil na tutéž polici jako ty staré.</div>
+  <div class="grid">
+    <div class="card"><h2>Kořen stylu — pevný</h2>
+      <div class="note" id="root-provider"></div>
+      <div class="rootbox" id="root-text"></div>
+      <label>zakázané prvky (podle druhu)</label>
+      <div class="rootbox" id="root-neg"></div>
+    </div>
+
+    <div class="card"><h2>Nový obrázek</h2>
+      <div class="finding hidden" id="gen-warn"><i>bez kreslírny</i>Není připojena žádná kreslírna — obrázky teď vzniknout nemohou.</div>
+      <label>id</label><input id="gen-id" placeholder="good_beer">
+      <div class="hint">id předmětu / místa / osoby — obrázek se rovnou nasadí do hry</div>
+      <label>druh</label>
+      <select id="gen-kind">
+        <option value="thing">předmět (thing)</option>
+        <option value="place">místo (place)</option>
+        <option value="person">osoba (person)</option>
+      </select>
+      <label>jádro promptu — co na obrázku je</label>
+      <textarea id="gen-prompt" placeholder="a squat earthenware jug of dark beer, foam at the rim"></textarea>
+      <div style="margin-top:12px"><button class="act" id="gen-go">Vykreslit</button></div>
+      <div class="findings" id="gen-out"></div>
+    </div>
+  </div>
+</section>
+</main>
+</div>
+
+<div id="lightbox" class="hidden"><img id="lb-img" alt=""><div id="lb-cap"></div></div>
+
+<script>
+'use strict';
+const $ = (id) => document.getElementById(id);
+let TOKEN = localStorage.getItem('lv_admin_token') || '';
+
+// Every call carries locale=cs: the server renders causes of death, goods and
+// the truth banner in the administrator's tongue.
+async function api(path, opts = {}) {
+  const sep = path.includes('?') ? '&' : '?';
+  const res = await fetch(path + sep + 'locale=cs', {
+    method: opts.method || 'GET',
+    headers: { 'x-world-token': TOKEN, ...(opts.body ? { 'content-type': 'application/json' } : {}) },
+    body: opts.body ? JSON.stringify(opts.body) : undefined,
+  });
+  const data = await res.json().catch(() => ({}));
+  return { status: res.status, data };
+}
+
+const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+// ---- the validator banner, once, on every definition tab -------------------
+const VAL_BANNER = '<b>Dvojí moc.</b> <b>Definice</b> (předměty, recepty, stavby, stupně) procházejí '
+  + 'validátorem — stejnými deseti invarianty, které váží osivo: zachování, žádná uzavřená smyčka zisku, '
+  + 'vstupy existují, každé zboží má užití i zdroj, ceny v pásmu, chléb jako kotva, mzdy k přežití, '
+  + 'značky jen pro dospělé, žádná instance z definice, původ. Obcházka pro správce neexistuje '
+  + 'a každé odmítnutí se níže ukáže doslovně. <b>Instance</b> (skutečné místo na mapě) jsou výsadou '
+  + 'správce a jdou mimo validátor — a jsou tak označené.';
+document.querySelectorAll('.valbanner').forEach((el) => { el.innerHTML = VAL_BANNER; });
+
+// ---- přihlášení ------------------------------------------------------------
+async function boot() {
+  if (TOKEN) {
+    const me = await api('/api/me');
+    if (me.status === 200 && me.data.role === 'admin') return enter();
+  }
+  $('login').classList.remove('hidden');
+  $('app').classList.add('hidden');
+}
+$('li-go').onclick = async () => {
+  const r = await api('/api/login', { method: 'POST', body: { email: $('li-email').value, password: $('li-pass').value } });
+  if (r.status !== 200) { $('li-err').textContent = 'Odmítnuto: ' + (r.data.error || r.status); return; }
+  TOKEN = r.data.token; localStorage.setItem('lv_admin_token', TOKEN);
+  const me = await api('/api/me');
+  if (me.data.role !== 'admin') { $('li-err').textContent = 'Přihlášeno, ale tenhle účet je hráč. Je potřeba role správce.'; return; }
+  enter();
+};
+$('li-pass').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('li-go').click(); });
+$('signout').onclick = async () => { await api('/api/logout', { method: 'POST' }); localStorage.removeItem('lv_admin_token'); location.reload(); };
+
+// The same token opens both doors: one account may be admin AND have a
+// character. "Do hry" hands the session to the player client and walks over.
+$('togame').onclick = () => { localStorage.setItem('world.token', TOKEN); location.href = '/'; };
+
+function enter() {
+  $('login').classList.add('hidden');
+  $('app').classList.remove('hidden');
+  $('signout').style.display = '';
+  $('togame').style.display = '';
+  refreshState();
+  setInterval(refreshState, 30000);
+}
+
+// ---- záložky ---------------------------------------------------------------
+const TAB_LOAD = {
+  predmety: () => loadContentList('item-types'),
+  recepty: () => loadContentList('recipes'),
+  stavby: () => { loadContentList('building-types'); loadContentList('building-levels'); loadContentList('capabilities'); },
+  mista: () => loadSpawnOptions(),
+  obrazky: () => loadRenderRoot(),
+};
+document.querySelectorAll('#mainTabs [data-tab]').forEach((b) => {
+  b.onclick = () => showTab(b.dataset.tab);
+});
+function showTab(name) {
+  document.querySelectorAll('#mainTabs [data-tab]').forEach((x) => x.classList.toggle('on', x.dataset.tab === name));
+  for (const t of ['prehled', 'predmety', 'recepty', 'stavby', 'mista', 'obrazky']) {
+    $('sec-' + t).classList.toggle('hidden', t !== name);
+  }
+  if (TAB_LOAD[name]) TAB_LOAD[name]();
+}
+
+// ---- náhledy + lightbox ----------------------------------------------------
+// artUrl semantics: /art/<id>.jpg exists or it does not. A missing picture is
+// a quiet neutral square, never a broken-image icon.
+function thumb(artId, caption, mini) {
+  return `<span class="th${mini ? ' mini' : ''}" data-cap="${esc(caption)}">`
+    + `<img src="/art/${encodeURIComponent(artId)}.jpg" loading="lazy" onerror="this.remove()" alt=""></span>`;
+}
+function setThumb(el, artId, caption) {
+  el.dataset.cap = caption || artId;
+  el.innerHTML = artId
+    ? `<img src="/art/${encodeURIComponent(artId)}.jpg" loading="lazy" onerror="this.remove()" alt="">` : '';
+}
+document.addEventListener('click', (e) => {
+  const th = e.target.closest('.th');
+  if (th) {
+    const img = th.querySelector('img');
+    if (img && img.complete && img.naturalWidth > 0) {
+      $('lb-img').src = img.src;
+      $('lb-cap').textContent = th.dataset.cap || '';
+      $('lightbox').classList.remove('hidden');
+    }
+    return;
+  }
+  if (e.target.closest('#lightbox')) $('lightbox').classList.add('hidden');
+});
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') $('lightbox').classList.add('hidden'); });
+
+// ---- přehled ---------------------------------------------------------------
+const stat = (v, label, cls = '') => `<div class="stat"><b class="${cls}">${esc(v)}</b><span>${esc(label)}</span></div>`;
+const rows = (list, cols) =>
+  list.map((r) => '<tr>' + cols.map((c) => `<td class="${typeof r[c] === 'number' ? 'n' : ''}">${esc(r[c])}</td>`).join('') + '</tr>').join('');
+
+const PHASE_CS = { dawn: 'svítání', noon: 'poledne', dusk: 'soumrak', night: 'noc' };
+const MIND_CS = { human: 'člověk', native: 'domorodá', external: 'externí' };
+const MIND_PL = { human: 'lidské mysli', native: 'domorodé mysli', external: 'externí mysli' };
+const CONTENT_CS = { capabilities: 'schopnosti', item_types: 'druhy předmětů', building_types: 'druhy staveb', building_levels: 'stupně staveb', recipes: 'recepty' };
+const mindBadge = (m) => `<span class="badge b-${esc(m)}">${esc(MIND_CS[m] || m)}</span>`;
+
+async function refreshState() {
+  const r = await api('/api/admin/state');
+  if (r.status !== 200) { if (r.status === 401 || r.status === 403) boot(); return; }
+  const s = r.data;
+  $('truth-text').textContent = s.truth;
+  $('clock').textContent = `den ${s.time.day} · ${PHASE_CS[s.time.phase] || s.time.phase} · takt ${s.time.tick}`;
+
+  const p = s.population;
+  // Součet sčítání myslí = počet živých (obojí čte tytéž řádky pravdy).
+  const zivi = p.minds.reduce((a, m) => a + m.n, 0);
+  $('pop-stats').innerHTML =
+    stat(zivi, 'naživu', 'good') + stat(p.dead, 'mrtví', p.dead ? 'bad' : '') + stat(p.away, 've válce') +
+    stat(p.births, 'narození') + stat(p.pregnancies, 'těhotenství') +
+    p.minds.map((m) => stat(m.n, MIND_PL[m.mind] || m.mind)).join('');
+  $('pop-deaths').innerHTML = p.deaths.length
+    ? '<tr><th>příčina smrti</th><th></th></tr>' + rows(p.deaths, ['cause', 'n'])
+    : '<tr><td class="n">nikdo nezemřel</td></tr>';
+
+  const f = s.food;
+  $('food-stats').innerHTML =
+    stat(f.totalMeals, 'denních jídel ve světě') +
+    stat(f.mealsPerHead, 'dní zásob na hlavu', f.mealsPerHead < 2 ? 'bad' : f.mealsPerHead < 5 ? 'warn' : 'good') +
+    stat(f.avgReserve, 'prům. zásoba (dny)', f.avgReserve < 1 ? 'warn' : '') +
+    stat(f.hungry, 'hladoví', f.hungry ? 'warn' : '') +
+    stat(f.desperate, 'zoufalí', f.desperate ? 'bad' : '') +
+    stat(f.dying, 'umírají hlady', f.dying ? 'bad' : '');
+  $('food-goods').innerHTML = '<tr><th>zboží</th><th>množství</th><th>denní jídla</th></tr>' +
+    rows(f.byGood, ['good', 'qty', 'meals']) +
+    (f.granary.length ? '<tr><th>sýpka</th><th></th><th></th></tr>' + rows(f.granary, ['good', 'qty', 'meals']) : '');
+  $('food-holders').innerHTML = rows(f.holders, ['name', 'meals']);
+
+  const e = s.economy;
+  $('eco-stats').innerHTML =
+    stat(e.coinSupply, 'mincí v oběhu') + stat(e.treasury, 'pokladna') +
+    stat(e.declaredInflows.coin, `přiznané přítoky (${e.declaredInflows.entries})`) +
+    stat(e.tradesLastDay, 'obchodů za den') + stat(e.tradeVolumeLastDay, 'protočených mincí za den');
+  $('eco-purses').innerHTML = rows(e.topPurses, ['name', 'coin']);
+
+  const so = s.society;
+  $('soc-stats').innerHTML = stat(so.pregnancies, 'těhotenství') + stat(so.conscriptsAway, 'odvedenci ve válce');
+  $('soc-castes').innerHTML = '<tr><th>stav</th><th></th></tr>' + rows(so.castes, ['caste', 'n']);
+  $('soc-bonds').innerHTML = '<tr><th>pouto</th><th></th></tr>' +
+    (so.bonds.length ? rows(so.bonds, ['kind', 'n']) : '<tr><td class="n">žádné netrvá</td></tr>');
+
+  const sh = s.shocks;
+  $('shock-stats').innerHTML =
+    stat(sh.sky && sh.sky.brooding ? 'mračí se' : 'jasno', 'nebe', sh.sky && sh.sky.brooding ? 'warn' : 'good') +
+    stat(sh.sky && sh.sky.lastShockDay ? 'den ' + sh.sky.lastShockDay : '—', 'poslední rána') +
+    stat(sh.ailing, 'stonají', sh.ailing ? 'warn' : '') +
+    stat(['mír', 'v dáli', 'blízko'][sh.warIntensity] ?? sh.warIntensity, 'válka', sh.warIntensity ? 'warn' : 'good');
+
+  $('content-stats').innerHTML = Object.entries(s.content).map(([k, n]) => stat(n, CONTENT_CS[k] || k.replace('_', ' '))).join('') +
+    stat(s.places, 'stojících míst');
+
+  $('tail').innerHTML = s.events.map((ev) =>
+    `<div class="ev"><i>d${ev.day} · ${esc(ev.type)}</i>${esc(ev.text || ev.type)}</div>`).join('');
+}
+
+// ---- nálezy validátoru, doslovně -------------------------------------------
+function showResult(el, result, okText) {
+  const box = $(el);
+  if (result.ok) {
+    box.innerHTML = `<div class="okmsg">${esc(okText)}</div>` +
+      (result.warnings || []).map((w) =>
+        `<div class="finding warnf"><i>varování · invariant ${w.invariant} · ${esc(w.code)} · ${esc(w.subject)}</i>${esc(w.message)}</div>`).join('');
+    return true;
+  }
+  box.innerHTML = (result.errors || []).map((f) =>
+    `<div class="finding"><i>invariant ${f.invariant} · ${esc(f.code)} · ${esc(f.subject)}</i>${esc(f.message)}</div>`).join('') +
+    (result.warnings || []).map((w) =>
+      `<div class="finding warnf"><i>varování · invariant ${w.invariant} · ${esc(w.code)} · ${esc(w.subject)}</i>${esc(w.message)}</div>`).join('') ||
+    `<div class="finding"><i>odmítnuto</i>${esc(result.error || 'neznámá chyba')}</div>`;
+  return false;
+}
+const refuse = (msg) => `<div class="finding"><i>odmítnuto</i>${esc(msg)}</div>`;
+
+const lines = (id) => Object.fromEntries(
+  $(id).value.split('\n').map((l) => l.trim()).filter(Boolean).map((l) => {
+    const [g, q] = l.split(':'); return [g.trim(), Number(q)];
+  }));
+const csv = (id) => $(id).value.split(',').map((s) => s.trim()).filter(Boolean);
+
+function buildDraft(which) {
+  if (which === 'item-type') return { itemTypes: [{
+    id: $('it-id').value.trim(), capabilities: csv('it-caps'),
+    referencePrice: Number($('it-price').value), foodDays: Number($('it-food').value),
+    portability: Number($('it-port').value),
+    sourcedBy: $('it-src').value.trim() || null, decay: $('it-decay').value.trim() || null,
+  }] };
+  if (which === 'recipe') return { recipes: [{
+    id: $('rc-id').value.trim(), mode: $('rc-mode').value,
+    requiresCapability: $('rc-cap').value.trim(),
+    inputs: lines('rc-in'), outputs: lines('rc-out'),
+    workerCount: Number($('rc-workers').value), timePhases: Number($('rc-phases').value),
+    drawsLand: Boolean($('rc-land').value),
+  }] };
+  if (which === 'building') {
+    const type = $('bt-id').value.trim();
+    let levels = [];
+    try { levels = JSON.parse($('bt-levels').value || '[]'); }
+    catch (e) { return { _parseError: 'JSON stupňů nejde přečíst: ' + e.message }; }
+    return {
+      capabilities: $('bt-newcaps').value.split('\n').map((l) => l.trim()).filter(Boolean)
+        .map((l) => { const i = l.indexOf(':'); return { id: i < 0 ? l : l.slice(0, i).trim(), note: i < 0 ? '' : l.slice(i + 1).trim() }; }),
+      buildingTypes: [{
+        id: type, capabilities: csv('bt-caps'),
+        baseWorkSlots: Number($('bt-slots').value), shiftWage: Number($('bt-wage').value),
+        defaultToll: Number($('bt-toll').value), adultsOnly: Boolean($('bt-adult').value),
+      }],
+      buildingLevels: levels.map((l) => ({ ...l, type })),
+    };
+  }
+}
+
+const AFTER_PUBLISH = {
+  'item-type': ['item-types'],
+  'recipe': ['recipes'],
+  'building': ['building-types', 'building-levels', 'capabilities'],
+};
+async function submitDraft(which, dryRun) {
+  const out = 'out-' + (which === 'building' ? 'building' : which);
+  const draft = buildDraft(which);
+  if (draft._parseError) { $(out).innerHTML = refuse(draft._parseError); return; }
+  const r = dryRun
+    ? await api('/api/admin/content/validate', { method: 'POST', body: draft })
+    : await api('/api/admin/content/draft', { method: 'POST', body: draft });
+  const ok = showResult(out, r.data, dryRun ? 'Nanečisto: svět by to unesl. Nic se neuložilo.' : 'Vydáno. Svět to přijal.');
+  if (ok && !dryRun) { refreshState(); (AFTER_PUBLISH[which] || []).forEach(loadContentList); }
+}
+document.querySelectorAll('[data-publish]').forEach((b) => { b.onclick = () => submitDraft(b.dataset.publish, false); });
+document.querySelectorAll('[data-validate]').forEach((b) => { b.onclick = () => submitDraft(b.dataset.validate, true); });
+
+// ---- místa: postavit -------------------------------------------------------
+let SPAWN_PLACES = [];
+async function loadSpawnOptions() {
+  const r = await api('/api/admin/spawn/options');
+  if (r.status !== 200) return;
+  SPAWN_PLACES = r.data.places;
+  $('sp-kind').innerHTML = r.data.kinds.map((k) => `<option value="${esc(k.id)}">${esc(k.name)} (${esc(k.id)})</option>`).join('');
+  $('sp-owner').innerHTML = '<option value="">— bez majitele —</option>' +
+    r.data.owners.map((o) => `<option value="${esc(o.id)}">${esc(o.name)} (${esc(MIND_CS[o.mind] || o.mind)})</option>`).join('');
+  $('sp-connect').innerHTML = r.data.places.map((p) => `<option value="${esc(p.id)}">${esc(p.name)} — ${esc(p.region)}</option>`).join('');
+  syncSpawnThumbs();
+  renderPlacesList();
+}
+// Little previews beside the selects: the seed kinds keep their art under
+// pl_<kind>; owners under their character id; places under their own id.
+function syncSpawnThumbs() {
+  setThumb($('sp-kind-th'), $('sp-kind').value ? 'pl_' + $('sp-kind').value : '', $('sp-kind').value);
+  setThumb($('sp-owner-th'), $('sp-owner').value || '', $('sp-owner').selectedOptions[0]?.textContent || '');
+  setThumb($('sp-connect-th'), $('sp-connect').value || '', $('sp-connect').selectedOptions[0]?.textContent || '');
+}
+['sp-kind', 'sp-owner', 'sp-connect'].forEach((id) => { $(id).addEventListener('change', syncSpawnThumbs); });
+
+function renderPlacesList() {
+  $('list-places').innerHTML = '<tr><th></th><th>jméno</th><th>kraj</th><th>id</th><th></th></tr>' +
+    SPAWN_PLACES.map((p) =>
+      `<tr><td>${thumb(p.id, p.name)}</td><td>${esc(p.name)}</td><td>${esc(p.region)}</td>` +
+      `<td class="n">${esc(p.id)}</td>` +
+      `<td><button class="quiet link" data-art-go="${esc(p.id)}" data-art-kind="place">obrázek</button></td></tr>`).join('');
+}
+
+$('sp-go').onclick = async () => {
+  const r = await api('/api/admin/spawn/place', { method: 'POST', body: {
+    name: $('sp-name').value, kind: $('sp-kind').value, ownerId: $('sp-owner').value || null,
+    region: $('sp-region').value, connectTo: $('sp-connect').value, phases: Number($('sp-phases').value),
+  } });
+  if (r.status === 200) {
+    $('out-spawn').innerHTML = `<div class="okmsg">${esc(r.data.place.name)} teď stojí v kraji ${esc(r.data.place.region)}, cesta vede do ${esc(r.data.place.connectedTo)} (${r.data.place.phases} fáze).</div>`;
+    loadSpawnOptions(); refreshState();
+  } else {
+    $('out-spawn').innerHTML = refuse((r.data.error || r.status) + (r.data.known ? ' — známé: ' + r.data.known.join(', ') : ''));
+  }
+};
+
+// ---- vydaný obsah, po druzích ----------------------------------------------
+const actCell = (retid, artId, artKind) =>
+  '<td style="white-space:nowrap">' +
+  (artId ? `<button class="quiet link" data-art-go="${esc(artId)}" data-art-kind="${artKind}">obrázek</button>` : '') +
+  `<button class="quiet" data-retid="${esc(retid)}">vysloužit</button></td>`;
+
+async function loadContentList(kind) {
+  const r = await api('/api/admin/content/' + kind);
+  if (r.status !== 200) return;
+  const list = r.data.rows;
+  let html = '';
+  if (kind === 'building-levels') {
+    html = '<tr><th>druh</th><th>stupeň</th><th>mince</th><th>materiál</th><th>směny</th><th>výkon</th><th>vliv na cenu</th><th>zavedl</th><th></th></tr>' +
+      list.map((l) => `<tr><td>${esc(l.type)}</td><td class="n">${l.level}</td><td class="n">${l.costCoin}</td><td>${esc(JSON.stringify(l.costMaterials))}</td><td class="n">${l.costWorkerPhases}</td><td class="n">${l.throughput}</td><td class="n">${l.priceEffect}</td><td>${esc(l.addedBy)}</td>${actCell(kind + '|' + l.type + '#' + l.level)}</tr>`).join('');
+  } else if (kind === 'recipes') {
+    html = '<tr><th>id</th><th>režim</th><th>žádá</th><th>vstupy</th><th>výstupy</th><th>zavedl</th><th></th></tr>' +
+      list.map((r2) => `<tr><td>${esc(r2.id)}</td><td>${esc(r2.mode)}</td><td>${esc(r2.requiresCapability)}</td><td>${esc(JSON.stringify(r2.inputs))}</td><td>${esc(JSON.stringify(r2.outputs))}</td><td>${esc(r2.addedBy)}</td>${actCell(kind + '|' + r2.id)}</tr>`).join('');
+  } else if (kind === 'building-types') {
+    html = '<tr><th></th><th>id</th><th>udílí</th><th>místa</th><th>mzda</th><th>mýto</th><th>zavedl</th><th></th></tr>' +
+      list.map((b) => `<tr><td>${thumb('pl_' + b.id, b.id)}</td><td>${esc(b.id)}</td><td>${esc(b.capabilities.join(', '))}</td><td class="n">${b.baseWorkSlots}</td><td class="n">${b.shiftWage}</td><td class="n">${b.defaultToll}</td><td>${esc(b.addedBy)}</td>${actCell(kind + '|' + b.id, 'pl_' + b.id, 'place')}</tr>`).join('');
+  } else if (kind === 'capabilities') {
+    html = '<tr><th>id</th><th>poznámka</th><th>zavedl</th><th></th></tr>' +
+      list.map((c) => `<tr><td>${esc(c.id)}</td><td>${esc(c.note)}</td><td>${esc(c.addedBy)}</td>${actCell(kind + '|' + c.id)}</tr>`).join('');
+  } else {
+    // item-types: náhled, pravda o držení, rychlá cesta ke kreslírně
+    html = '<tr><th></th><th>id</th><th>schopnosti</th><th>cena</th><th>dní jídla</th><th>zdroj</th><th>zavedl</th><th></th></tr>' +
+      list.map((i) => `<tr data-good="${esc(i.id)}"><td>${thumb('good_' + i.id, i.id)}</td><td>${esc(i.id)}</td><td>${esc(i.capabilities.join(', '))}</td><td class="n">${i.referencePrice}</td><td class="n">${i.foodDays}</td><td>${esc(i.sourcedBy ?? 'recepty')}</td><td>${esc(i.addedBy)}</td>` +
+        `<td style="white-space:nowrap"><button class="quiet link" data-usage="${esc(i.id)}">kdo drží</button>` +
+        `<button class="quiet link" data-art-go="good_${esc(i.id)}" data-art-kind="thing">obrázek</button>` +
+        `<button class="quiet" data-retid="item-types|${esc(i.id)}">vysloužit</button></td></tr>`).join('');
+  }
+  $('list-' + kind).innerHTML = html;
+  wireListButtons(kind);
+}
+
+function wireListButtons(kind) {
+  const root = $('list-' + kind);
+  root.querySelectorAll('[data-retid]').forEach((b) => {
+    b.onclick = async () => {
+      const [k, id] = b.dataset.retid.split('|');
+      if (!confirm('Vysloužit ' + id + '? Řádek zůstane v záznamu; jen přestane platit.')) return;
+      await api('/api/admin/content/' + k + '/' + encodeURIComponent(id), { method: 'DELETE' });
+      loadContentList(k); refreshState();
+    };
+  });
+  root.querySelectorAll('[data-usage]').forEach((b) => { b.onclick = () => toggleUsage(b); });
+}
+
+// ---- kdo drží: pravda světa, jen tady --------------------------------------
+async function toggleUsage(btn) {
+  const good = btn.dataset.usage;
+  const row = btn.closest('tr');
+  const open = row.nextElementSibling;
+  if (open && open.classList.contains('usage-row')) { open.remove(); return; }
+  const ur = document.createElement('tr');
+  ur.className = 'usage-row';
+  ur.innerHTML = `<td colspan="8"><div class="usage">Načítá se…</div></td>`;
+  row.after(ur);
+  const r = await api('/api/admin/usage/' + encodeURIComponent(good));
+  if (r.status !== 200) { ur.querySelector('.usage').textContent = 'Nepovedlo se načíst.'; return; }
+  const u = r.data;
+  const holders = u.holders.length
+    ? '<table>' + u.holders.map((h) =>
+        `<tr><td>${thumb(h.id, h.name, true)}</td><td>${esc(h.name)}</td><td>${mindBadge(h.mind)}</td><td class="n">${h.qty}</td></tr>`).join('') + '</table>'
+    : '<div class="note">nikdo živý to nedrží</div>';
+  ur.querySelector('.usage').innerHTML =
+    `<div class="tot">celkem ve světě: <b>${u.total}</b> · v sýpce: <b>${u.granary}</b>` +
+    ` · vyrobeno za 7 dní: <b>${u.producedRecently}</b> · zobchodováno za 7 dní: <b>${u.tradedRecently}</b></div>` + holders;
+}
+
+// ---- kreslírna -------------------------------------------------------------
+async function loadRenderRoot() {
+  const r = await api('/api/admin/render/root');
+  if (r.status !== 200) return;
+  $('root-provider').textContent = r.data.provider;
+  $('root-text').textContent = r.data.root;
+  $('root-neg').textContent =
+    'předmět: ' + r.data.negatives.thing + '\n\nmísto: ' + r.data.negatives.place + '\n\nosoba: ' + r.data.negatives.person;
+  $('gen-warn').classList.toggle('hidden', r.data.configured);
+}
+
+// Rychlá cesta: „obrázek“ u řádku předvyplní id + druh a přepne sem.
+document.addEventListener('click', (e) => {
+  const b = e.target.closest('[data-art-go]');
+  if (!b) return;
+  $('gen-id').value = b.dataset.artGo;
+  $('gen-kind').value = b.dataset.artKind || 'thing';
+  showTab('obrazky');
+  $('gen-prompt').focus();
+});
+
+$('gen-go').onclick = async () => {
+  const btn = $('gen-go');
+  const body = { subjectId: $('gen-id').value.trim(), kind: $('gen-kind').value, prompt: $('gen-prompt').value.trim() };
+  if (!body.subjectId) { $('gen-out').innerHTML = refuse('chybí id'); return; }
+  if (!body.prompt) { $('gen-out').innerHTML = refuse('chybí jádro promptu'); return; }
+  btn.disabled = true;
+  const oldLabel = btn.textContent;
+  btn.textContent = 'Kreslí se… (může trvat i minutu)';
+  try {
+    const r = await api('/api/admin/render', { method: 'POST', body });
+    if (r.status === 200) {
+      $('gen-out').innerHTML =
+        `<div class="okmsg">Hotovo. Obrázek je nasazený ve hře jako ${esc(body.subjectId)}.</div>` +
+        `<span class="th" style="width:auto;height:auto;max-width:100%" data-cap="${esc(body.subjectId)}">` +
+        `<img class="preview" style="width:auto;height:auto;max-height:320px" src="${esc(r.data.url)}?t=${Date.now()}" alt=""></span>` +
+        `<div class="promptshow"><b>seed ${r.data.seed}</b> · odesláno doslova: ${esc(r.data.prompt)}</div>`;
+    } else if (r.data.error === 'no_renderer') {
+      $('gen-out').innerHTML = refuse('není připojena žádná kreslírna — ' + (r.data.note || ''));
+    } else if (r.data.error === 'render_failed') {
+      $('gen-out').innerHTML = refuse('kreslení selhalo — ' + (r.data.detail || ''));
+    } else {
+      const m = { bad_subject: 'id smí mít jen písmena, číslice, _ a -', empty_prompt: 'chybí jádro promptu', bad_kind: 'neznámý druh' };
+      $('gen-out').innerHTML = refuse(m[r.data.error] || r.data.error || r.status);
+    }
+  } finally {
+    btn.disabled = false;
+    btn.textContent = oldLabel;
+  }
+};
+
+boot();
+</script>
+</body>
+</html>

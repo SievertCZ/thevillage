@@ -1,0 +1,18 @@
+{
+  "name": "living-village",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Experiment 001 - persistentni svet obyvany autonomnimi agenty s pameti, presvedcenimi a kauzalni historii",
+  "engines": {
+    "node": ">=23.6"
+  },
+  "scripts": {
+    "start": "node --no-warnings src/serve.ts",
+    "run:days": "node --no-warnings src/run.ts",
+    "metrics": "node --no-warnings src/metrics/report.ts",
+    "fresh": "node --no-warnings src/run.ts --fresh --days 7",
+    "test": "node --no-warnings --test test/*.test.ts"
+  },
+  "dependencies": {}
+}

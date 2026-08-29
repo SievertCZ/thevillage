@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="cs">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Vstoupit do vsi — World · živá vesnice</title>
+<style>
+/* THE DOOR HAS ITS OWN PAGE NOW. Same night, same lantern as the landing —
+   a visitor who clicked "Vstoupit do vsi" is already halfway inside, so the
+   page carries nothing but the door itself. */
+*{box-sizing:border-box}
+body{margin:0;min-height:100vh;color:#E8E4DA;font-family:Georgia,'Times New Roman',serif;
+  background:#0A0F0D url('/art/pl_lantern.jpg') center/cover no-repeat fixed;
+  display:flex;align-items:center;justify-content:center;padding:24px}
+body::before{content:'';position:fixed;inset:0;background:radial-gradient(ellipse at 50% 20%, #0a0f0d55, #05080699 70%);}
+.card{position:relative;max-width:440px;width:100%;border-radius:14px;padding:30px 32px;
+  background:rgba(12,17,15,.72);backdrop-filter:blur(14px);border:1px solid #2a352f;
+  box-shadow:0 20px 60px -20px rgba(0,0,0,.8);animation:in .9s ease}
+@keyframes in{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
+.kicker{font-size:11px;letter-spacing:.28em;color:#C7A354;text-transform:uppercase;margin-bottom:10px}
+h1{font-size:26px;margin:0 0 10px;font-weight:600}
+p.say{font-style:italic;color:#B9B3A6;font-size:14.5px;line-height:1.6;margin:0 0 18px}
+label{display:block;font-size:11px;letter-spacing:.12em;text-transform:uppercase;color:#8B948E;margin:14px 0 5px;font-family:Arial,sans-serif}
+input{width:100%;font:inherit;font-size:15px;color:#E8E4DA;background:rgba(5,8,6,.6);
+  border:1px solid #2a352f;border-radius:8px;padding:10px 12px}
+input:focus{outline:none;border-color:#5FBFA3}
+button.go{width:100%;margin-top:22px;padding:12px;font:inherit;font-size:15px;cursor:pointer;
+  color:#0d1411;background:#5FBFA3;border:none;border-radius:8px;letter-spacing:.04em}
+button.go:hover{background:#74d0b4}
+button.go:disabled{opacity:.6;cursor:wait}
+.hint{font-size:12px;color:#8B948E;margin-top:12px;line-height:1.5}
+.err{color:#E0614A;font-size:13.5px;margin-top:10px;min-height:1.2em}
+.links{display:flex;justify-content:space-between;margin-top:18px;font-size:13px}
+.links a{color:#9FB0AA;text-decoration:none;border-bottom:1px dotted #4a554f}
+.links a:hover{color:#5FBFA3}
+</style>
+</head>
+<body>
+<div class="card">
+  <div class="kicker">World · živá vesnice</div>
+  <h1>Vstoupit do vsi</h1>
+  <p class="say">Vesnice šla dál i bez tebe. Nikdo tu nečeká na hrdinu —
+    přijdeš jako další člověk na návsi a nikdo nebude znát tvé jméno.</p>
+  <label for="rName">Jméno ve vsi</label>
+  <input id="rName" maxlength="24" placeholder="jméno, pod kterým tě tu budou znát">
+  <label for="rEmail">E-mail</label>
+  <input id="rEmail" type="email" autocomplete="email" placeholder="ty@priklad.cz">
+  <label for="rPass">Heslo</label>
+  <input id="rPass" type="password" autocomplete="new-password" placeholder="aspoň 8 znaků">
+  <button class="go" id="rGo">Vstoupit do vsi</button>
+  <div class="err" id="rErr"></div>
+  <p class="hint">E-mail patří k účtu, nikdy do světa. Ve vesnici jsi jen svou přezdívkou.</p>
+  <div class="links">
+    <a href="/">← Zpátky před bránu</a>
+    <a href="/" id="toLogin">Už tu žiješ? Přihlásit se</a>
+  </div>
+</div>
+<script>
+'use strict';
+const $ = (id) => document.getElementById(id);
+const ERR = {
+  account_exists: 'Tenhle e-mail už ve vsi žije — přihlas se.',
+  bad_email: 'Tohle nevypadá jako e-mail.',
+  weak_password: 'Heslo chce aspoň 8 znaků.',
+};
+$('toLogin').onclick = () => { try { sessionStorage.setItem('world.openLogin', '1'); } catch {} };
+$('rGo').onclick = async () => {
+  const btn = $('rGo');
+  btn.disabled = true; btn.textContent = 'Rozsvěcíme lucernu…';
+  const res = await fetch('/api/register?locale=cs', {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ email: $('rEmail').value.trim(), password: $('rPass').value }),
+  }).then((r) => r.json()).catch(() => ({ error: 'network' }));
+  btn.disabled = false; btn.textContent = 'Vstoupit do vsi';
+  if (!res.token) { $('rErr').textContent = ERR[res.error] || 'Nešlo to. Zkus to znovu.'; return; }
+  try {
+    localStorage.setItem('world.token', res.token);
+    const wish = $('rName').value.trim();
+    if (wish) localStorage.setItem('world.regNick', wish);
+  } catch {}
+  // Straight through the gate: the game boots, sees the token, and walks the
+  // newcomer into character creation with their chosen name waiting.
+  location.href = '/';
+};
+$('rPass').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('rGo').click(); });
+</script>
+</body>
+</html>
