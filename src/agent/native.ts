@@ -2083,22 +2083,45 @@ export function candidates(world: World, self: Character): Candidate[] {
       });
     }
 
-    if (self.coin >= 10 && (o.needs.coin ?? 0) > 0.5 && rel.dims.trust > 0.1) {
+    // A HUNGRY NEIGHBOUR IS A BORROWER. Credit used to be offered only to
+    // somebody short of coin whom one already trusted, so a starving man with
+    // no history got nothing, and nineteen loans were made in six years while
+    // thirty-three people died with empty purses beside neighbours holding
+    // hundreds. Hunger is the oldest reason to lend: the interest is already
+    // in the contract, the man with a field to seize is the safer risk, and a
+    // creditor who cares for wealth more than for faith is what a village
+    // calls a usurer (the owner's instruction, 2026-09-03).
+    const starving = (o.foodDays ?? 0) < 2 || (o.needs.hunger ?? 0) > 0.6;
+    const wantsCoin = (o.needs.coin ?? 0) > 0.5;
+    // One open debt at a time, and not again this week: the first version of
+    // the hunger clause made 360 loans in a year, lending the same man his own
+    // repayment back the phase after he made it, and nobody worked a field.
+    const alreadyOwes = starving || wantsCoin
+      ? one<{ n: number }>(
+          world.db,
+          "SELECT COUNT(*) AS n FROM contracts WHERE status = 'active' AND creditor_id = ? AND debtor_id = ?",
+          self.id, o.id,
+        )?.n ?? 0
+      : 0;
+    if (self.coin >= 10 && alreadyOwes === 0 && (wantsCoin || starving) && (rel.dims.trust > 0.1 || starving)) {
       // Credit is worse than a wage. A day's work at least gets done before
       // the master finds out he was wrong about the man; coin handed over is
       // gone the moment it leaves the purse, so the same story counts for more
       // here than it does at the hiring.
       const ill = disreputeOf(world.db, self.id, o.id);
+      const canRepay = world.places().some((p) => p.ownerId === o.id) ? 0.3 : 0;
       out.push({
         type: 'lend',
-        params: { to: o.id, coin: Math.min(20, Math.round(self.coin * 0.3)), days: 4 },
+        params: { to: o.id, coin: Math.min(20, Math.round(self.coin * 0.3)), days: starving ? 7 : 4 },
         beliefIds: ill.beliefIds,
         score:
-          0.15 +
-          mot(self, 'WEALTH') * 0.5 +
-          rel.dims.trust * 0.4 +
-          theirView.dims.obligation * 0.2 -
-          ill.weight * 1.2,
+          (0.15 +
+            mot(self, 'WEALTH') * 0.5 +
+            rel.dims.trust * 0.4 +
+            theirView.dims.obligation * 0.2 +
+            (starving ? 0.35 + mot(self, 'WEALTH') * 0.5 + mot(self, 'FAITH') * 0.3 + canRepay : 0) -
+            ill.weight * 1.2) *
+          damp(recentActs(world, self.id, 'lend', undefined, 28), 1.5),
         driver: 'motivation:WEALTH',
         targetId: o.id,
       });

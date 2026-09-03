@@ -25,7 +25,7 @@ import { yieldMultiplier } from './estate.ts';
 import { electionDawn } from './elections.ts';
 import { onboardingDawn } from './onboarding.ts';
 import { addToTreasury, treasury } from './estate.ts';
-import { DUES_INTERVAL_DAYS, OFFICE_STIPEND, REFERENCE_PRICE, STIPEND_INTERVAL_DAYS, WEEKLY_DUES } from './wages.ts';
+import { DUES_INTERVAL_DAYS, FOOD_DAYS, OFFICE_STIPEND, REFERENCE_PRICE, STIPEND_INTERVAL_DAYS, WEEKLY_DUES } from './wages.ts';
 import {
   MAINTENANCE_COIN,
   SETTLEMENT_COIN,
@@ -47,7 +47,7 @@ import {
   supportDue,
   surnameFor,
 } from './birth.ts';
-import { distributeParishRelief, looseSpoilage, outOfCommonStore, spoilStored } from './granary.ts';
+import { commonStore, distributeParishRelief, intoCommonStore, looseSpoilage, outOfCommonStore, sacksForTheWinter, spoilStored } from './granary.ts';
 import { livestockDay } from './livestock.ts';
 import { seasonAt, turnTheYear, yearOf } from './seasons.ts';
 import { bondBetween, createBond } from './relationships.ts';
@@ -254,6 +254,7 @@ export function tick(world: World): TickReport {
   // parish actually holds. A man with three days of his own is not a case for
   // relief, and the roll is ordered by who is closest to the end.
   parishFeedsTheHungry(world);
+  parishBuysIn(world);
   spoilEverything(world);
   bornToday(world);
   keepOwed(world);
@@ -971,15 +972,19 @@ function parishFeedsTheHungry(world: World): void {
   // put two and three days into a man against grain's one, so a parish with a
   // shelf of loaves and a barn of wheat feeds twice as many people by reaching
   // for the loaves first. The grain follows immediately, out of the granary.
+  // EVERYBODY WHO IS STARVING, NOT THE EIGHT NEAREST DEATH. Measured on seed
+  // 777: twenty-four people at food_days -3 beside 512 sacks of parish grain,
+  // fed eight at a time, two portions each - the store outlived the village.
+  // Relief is meagre by design; it is not a lottery.
   const starving = all<{ id: string; name: string }>(
     world.db,
-    'SELECT id, name FROM characters WHERE alive = 1 AND food_days < 1 ORDER BY food_days ASC LIMIT 8',
+    'SELECT id, name FROM characters WHERE alive = 1 AND food_days < 1 ORDER BY food_days ASC',
   );
   for (const good of ['bread', 'meat', 'ale'] as Good[]) {
     for (const person of starving) {
       const c = world.character(person.id);
       if (!c || (c.foodDays ?? 0) >= 1) continue;
-      const got = outOfCommonStore(world.db, good, 2, world.tick);
+      const got = outOfCommonStore(world.db, good, 3, world.tick);
       if (got <= 0) break;
       world.addStock(person.id, good, got);
       world.emit({
@@ -998,6 +1003,7 @@ function parishFeedsTheHungry(world: World): void {
       actorId: bailiff.id,
       office: 'bailiff',
       tick: world.tick,
+      limit: 40,
     });
     for (const f of out.fed) {
       world.addStock(f.characterId, 'grain', f.qty);
@@ -1012,6 +1018,97 @@ function parishFeedsTheHungry(world: World): void {
         textParams: { actor: bailiff.name, target: f.name, qty: Math.round(f.qty) },
       });
     }
+  }
+}
+
+/**
+ * THE PARISH BUYS IN.
+ *
+ * Measured on seed 777 over six years: 787 of the village's 1 018 coin ended
+ * in the treasury - dues, a levy, and every sack bought out of the common
+ * store - and the only way out of it was a bailiff commissioning a better
+ * chapel. The farmers could not pay wages, the fields went unworked, and
+ * thirty-three people starved with nought in their purses beside a treasury
+ * that could have bought the harvest three times over.
+ *
+ * So the common purse does what a parish purse was for: when the store is
+ * short and the treasury is not, it buys grain from whoever has more than
+ * their own household eats, at the granary's price. The coin goes to the man
+ * with the sacks - who is the man with the field, who pays the hands - and
+ * the grain sits where relief already knows to find it. The bailiff decides
+ * nothing here; this is the parish keeping its own rule, the way relief does
+ * (the owner's instruction, 2026-09-03).
+ */
+function parishBuysIn(world: World): void {
+  if (world.time().phase !== 'dawn') return;
+  const purse = treasury(world.db);
+  const RESERVE = 10;
+  if (purse <= RESERVE) return;
+  const granary = world.places().find((p) => p.kind === 'granary');
+  if (!granary) return;
+  const keeper = one<{ id: string; name: string }>(
+    world.db,
+    `SELECT id, name FROM characters WHERE office = 'bailiff' AND alive = 1
+     UNION ALL
+     SELECT c.id, c.name FROM characters c
+       JOIN places p ON p.owner_id = c.id AND p.kind = 'granary'
+      WHERE c.alive = 1
+     LIMIT 1`,
+  );
+  if (!keeper) return;
+
+  const living = world.livingCharacters();
+  const hungry = living.filter((c) => (c.foodDays ?? 0) < 2).length;
+  // A winter's sacks in the store when the fields are shut; half that in
+  // summer, so the buying happens while there is a harvest to buy.
+  const target = Math.round(sacksForTheWinter(living.length) * (seasonAt(world.tick) === 'winter' ? 1 : 0.5));
+  const stored = commonStore(world.db).reduce((a, r) => a + r.qty * (FOOD_DAYS[r.good] ?? 0), 0);
+  const want = Math.max(0, target - stored) + hungry * 2;
+  if (want < 1) return;
+
+  // The granary's own price, a little above it: a farmer must prefer the
+  // parish to the mill, or nothing moves.
+  const unit = Math.round((world.price(granary.id, 'grain') ?? REFERENCE_PRICE.grain) * 1.1 * 100) / 100;
+  let fund = purse - RESERVE;
+  let left = Math.min(want, 20);
+  // Not from the miller or the baker: their grain is bread next week, and a
+  // parish that outbids the mill for it feeds nobody. Measured: the store
+  // held 512 sacks, the mill had none, and the oven was cold.
+  const sellers = all<{ owner_id: string; qty: number }>(
+    world.db,
+    `SELECT i.owner_id, i.qty FROM inventory i JOIN characters c ON c.id = i.owner_id
+      WHERE i.good = 'grain' AND c.alive = 1 AND i.qty > 0
+        AND c.id NOT IN (SELECT owner_id FROM places WHERE owner_id IS NOT NULL AND kind IN ('mill', 'bakery'))
+      ORDER BY i.qty DESC LIMIT 6`,
+  );
+  for (const s of sellers) {
+    if (left < 1 || fund < unit) break;
+    const seller = world.character(s.owner_id);
+    if (!seller) continue;
+    // What a household keeps back: a fortnight of its own eating, and half
+    // of the rest - the parish is a buyer in the market, not the market.
+    const spare = Math.floor((s.qty - 14) / 2);
+    const qty = Math.min(left, spare, Math.floor(fund / unit));
+    if (qty < 1) continue;
+    const paid = Math.round(qty * unit * 10) / 10;
+    world.addStock(seller.id, 'grain', -qty);
+    world.addCoin(seller.id, paid);
+    addToTreasury(world.db, -paid);
+    intoCommonStore(world.db, granary.id, 'grain', qty, world.tick);
+    fund -= paid;
+    left -= qty;
+    world.emit({
+      type: 'ParishBought',
+      placeId: granary.id,
+      actorId: keeper.id,
+      targetId: seller.id,
+      visibility: 'public',
+      salience: 0.45,
+      process: true,
+      textKey: 'ev.parishBought',
+      textParams: { actor: keeper.name, target: seller.name, qty, coin: Math.round(paid) },
+      payload: { qty, unit, coin: paid },
+    });
   }
 }
 

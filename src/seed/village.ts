@@ -198,6 +198,31 @@ type CharSeed = {
  * the granary and her term is nearly up, the priest has standing and no money,
  * the café keeper hears everything, and the farmer is in debt to the miller.
  */
+/**
+ * WHAT A PERSON STARTS WITH, BY STANDING.
+ *
+ * The authored purses were character - the priest poor, the merchant rich -
+ * and they were also the whole money supply: 1 018 coin for thirty-four
+ * people, with the man who owned the biggest field holding eight. He could
+ * not pay a single week of wages before selling a harvest nobody yet had
+ * the coin to buy, so the fields went unworked and the village starved in
+ * its second winter on every seed.
+ *
+ * So a floor by tier - a labourer a week's bread, a householder a month, a
+ * notable a season - and working capital for every place a person owns,
+ * enough to pay one pair of hands through a growing season. The authored
+ * number still wins where it is higher; the merchant stays the merchant.
+ * (The owner's instruction, 2026-09-03: purses by standing, and more coin in
+ * the village than twenty a head.)
+ */
+const PURSE_FLOOR: Record<0 | 1 | 2 | 3, number> = { 0: 3, 1: 14, 2: 35, 3: 70 };
+const WORKING_CAPITAL_PER_PLACE = 60;
+
+export function startingPurse(c: { id: string; tier: 0 | 1 | 2 | 3; coin: number }): number {
+  const owned = PLACE_SEEDS.filter((p) => p.owner === c.id).length;
+  return Math.max(c.coin, PURSE_FLOOR[c.tier]) + owned * WORKING_CAPITAL_PER_PLACE;
+}
+
 const CHARACTERS: CharSeed[] = [
   {
     id: 'ch_orin', nature: 'pragmatic', name: 'Orin Vask', tier: 3, gender: 'm', attractedTo: ['f'], age: 48,
@@ -444,7 +469,7 @@ export function seedVillage(
       j(c.attractedTo),
       c.age,
       c.place,
-      c.coin,
+      startingPurse(c),
       c.office ?? 'none',
       j(motivation),
       j(zeroNeeds()),

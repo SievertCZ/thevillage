@@ -32,7 +32,7 @@
 /** The bare names, without the `ui.` prefix, for the `uiStrings()` key list. */
 export const UI_EXTRA_KEYS: string[] = [
   'accept', 'make_light', 'refuse', 'ignore', 'answer', 'doneToYou', 'aroundYou',
-  'phaseDawn', 'phaseNoon', 'phaseDusk', 'phaseNight', 'dayN', 'atPhaseOnDay', 'nextIn',
+  'phaseDawn', 'phaseNoon', 'phaseDusk', 'phaseNight', 'dayN', 'yearAD', 'atPhaseOnDay', 'nextIn',
   'food', 'condition', 'purse', 'standingShort', 'ageYears', 'noOffice', 'noJob',
   'employedAt', 'daysOfFood', 'lessThanADay', 'outOfFood', 'starvingFor',
   'dyingOfHunger', 'idle', 'hudHint',
@@ -63,6 +63,7 @@ export const UI_EXTRA: { en: Record<string, string>; cs: Record<string, string> 
     'ui.phaseDusk': 'dusk',
     'ui.phaseNight': 'night',
     'ui.dayN': 'day {n}',
+    'ui.yearAD': 'A.D. {n}',
     'ui.atPhaseOnDay': '{phase}, day {n}',
     'ui.nextIn': 'next in',
 
@@ -179,6 +180,7 @@ export const UI_EXTRA: { en: Record<string, string>; cs: Record<string, string> 
     'ui.phaseDusk': 'soumrak',
     'ui.phaseNight': 'noc',
     'ui.dayN': 'den {n}',
+    'ui.yearAD': 'L.P. {n}',
     'ui.atPhaseOnDay': '{phase}, den {n}',
     'ui.nextIn': 'další za',
 

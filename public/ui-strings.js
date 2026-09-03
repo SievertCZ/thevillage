@@ -72,6 +72,7 @@ window.WORLD_STRINGS = {
     phaseDusk: 'dusk',
     phaseNight: 'night',
     dayN: 'day {n}',
+    yearAD: 'A.D. {n}',
     atPhaseOnDay: '{phase}, day {n}',
     nextIn: 'next in',
 
@@ -356,6 +357,7 @@ window.WORLD_STRINGS = {
     phaseDusk: 'soumrak',
     phaseNight: 'noc',
     dayN: 'den {n}',
+    yearAD: 'L.P. {n}',
     atPhaseOnDay: '{phase}, den {n}',
     nextIn: 'další za',
 

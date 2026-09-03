@@ -35,12 +35,22 @@ export type LocalizedText = { key: string; params: Record<string, string | numbe
  */
 export const DAYS_PER_YEAR = 22;
 
+/**
+ * The year the world begins in. One run is a century, 1414-1514 (the owner,
+ * 2026-09-01): Lipany at tick 1 760 is the first great payoff, not the end.
+ * A date on the world is this plus how many years the clock has turned - the
+ * whole calendar, in one line beside the constant it depends on.
+ */
+export const FOUNDING_YEAR_AD = 1414;
+
 export const PHASES = ['dawn', 'noon', 'dusk', 'night'] as const;
 export type Phase = (typeof PHASES)[number];
 
 export type WorldTime = {
   tick: number; // global phase counter since world creation
-  day: number; // 1-based world day
+  day: number; // 1-based world day, counted from the founding and never reset
+  dayOfYear: number; // 1-based day within the current year
+  year: number; // anno Domini
   phase: Phase;
 };
 

@@ -2958,7 +2958,12 @@ function toast(text, label, kind) {
 
 function paintClock(time, nextIn) {
   const phase = time && time.phase ? U('phase' + String(time.phase).charAt(0).toUpperCase() + String(time.phase).slice(1), time.phase) : '';
-  $('clock').innerHTML = `${esc(F('dayN', null, { n: time.day }))} · ${esc(phase)} · ${
+  // The year comes from the server (the owner, 2026-09-03: "show the year on
+  // the dashboard"); a world saved before it carried one shows the day alone.
+  const when = time.year
+    ? `${esc(F('yearAD', null, { n: time.year }))} · ${esc(F('dayN', null, { n: time.dayOfYear }))}`
+    : esc(F('dayN', null, { n: time.day }));
+  $('clock').innerHTML = `${when} · ${esc(phase)} · ${
     esc(U('nextIn'))} <b>${esc(nextIn || '—')}</b>`;
 }
 setInterval(() => {

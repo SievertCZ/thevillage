@@ -14,4 +14,4 @@ createServer((req, res) => {
     res.writeHead(502); res.end('world unreachable');
   });
   req.pipe(up);
-}).listen(80, () => console.log('thevillage.test proxy: :80 -> :8787'));
+}).listen(80, '127.0.0.1', () => console.log('thevillage.test proxy: 127.0.0.1:80 -> :8787 (loopback only)'));

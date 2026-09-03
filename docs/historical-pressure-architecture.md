@@ -183,8 +183,10 @@ building until 1 passes.
 
 1. **A village that lives.** The three birth defects (§3), newborn motivation keys,
    `sibling` bonds, `endLife` → `die`, `bequeath` moves property, a `meat` price row, an age
-   pyramid in the seed. *Acceptance:* offline century, population > 0 at year 100,
-   births > 0, deaths of age > 0, recovery after a shock.
+   pyramid in the seed. *Acceptance (revised by the owner 2026-09-03):* an unattended
+   village lives **15-25 years** with births > 0 and deaths of age possible; famine is a
+   legitimate ending. Players are the variables that carry it further, and their children
+   enter as new characters.
 2. **A century that runs.** Hoist `livingCharacters()`; index `rungIndex`; bound locality by
    society; halt or notify on extinction. *Acceptance:* 100 years at N=300 offline in hours,
    not days.

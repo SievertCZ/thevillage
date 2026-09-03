@@ -22,6 +22,7 @@ from the code it governs. A decision is superseded, never deleted.
 | [0015](adr/0015-acts-resolve-at-once.md) | Acts resolve at once | accepted | `/api/act`, `busyUntilTick`, `intentQuota`, `src/world/reactions.ts` |
 | [0016](adr/0016-a-social-causality-simulation.md) | The Living Village is a social-causality simulation | accepted | the shape of every feature; `goals`, `claims`, `beliefs`, `relationships`, the LLM boundary |
 | [0017](adr/0017-the-player-never-learns-the-verb-catalogue.md) | The player never needs to learn the verb catalogue | **proposed** | `public/index.html`, `availableActions`, `availableText`, every `hintKey` |
+| [0018](adr/0018-the-common-purse-buys-in.md) | The common purse buys in, and a purse follows standing | accepted | `parishBuysIn`, `startingPurse`, the `lend` candidate, `meat` price rows; acceptance = 15-25 unattended years |
 
 ADR-0004 was written before the field it governs was renamed. What it calls an
 inhabitant's "nature" is the field now called `mind` (`native | human |

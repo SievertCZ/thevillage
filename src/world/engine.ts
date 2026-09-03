@@ -29,7 +29,7 @@ import type {
   WorldEvent,
   WorldTime,
 } from '../core/types.ts';
-import { PHASES } from '../core/types.ts';
+import { DAYS_PER_YEAR, FOUNDING_YEAR_AD, PHASES } from '../core/types.ts';
 import { clamp, clamp01, makeIdGen, makeRng, type Rng } from '../core/util.ts';
 import {
   activeBrawlAt, answered, brawlOf, callToAnswer, combatCapacity, drank,
@@ -226,9 +226,15 @@ export class World {
   }
 
   time(tick = this.tick): WorldTime {
+    // The single place a tick becomes a date. Fifteen call sites used to
+    // recompute the day by hand and one computed the year; the year is what
+    // the player asked to see, and it is built here or nowhere.
+    const day = Math.floor(tick / PHASES.length) + 1;
     return {
       tick,
-      day: Math.floor(tick / PHASES.length) + 1,
+      day,
+      dayOfYear: ((day - 1) % DAYS_PER_YEAR) + 1,
+      year: FOUNDING_YEAR_AD + Math.floor((day - 1) / DAYS_PER_YEAR),
       phase: PHASES[tick % PHASES.length] as Phase,
     };
   }
