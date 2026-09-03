@@ -836,6 +836,14 @@ body.landing #entrysky{display:block;position:fixed;inset:0;z-index:0;overflow:h
   background:linear-gradient(180deg,rgba(8,13,11,.62),rgba(8,13,11,.3) 26%,rgba(8,13,11,.55) 62%,rgba(10,15,13,.94) 92%,#0A0F0D),
   radial-gradient(ellipse 120% 80% at 50% 8%,rgba(95,191,163,.1),transparent 55%)}
 body.landing header{display:none}
+/* STEPPING IN IS ITS OWN PAGE. With an account and no body (a fresh account,
+   or a world that was reseeded), the door used to show the character form
+   under the hero, beside the marketing, with the sign-in gone - the owner:
+   "that is supposed to be a separate page after Enter the village". So the
+   door stays a door, and the form takes the whole page once you knock. */
+body.creating .hero .kick,body.creating .hero h1,body.creating .hero .sub,
+body.creating .hero-cta,body.creating .mmts,body.creating .foot{display:none}
+body.creating .hero{margin-bottom:8px}
 body.landing .entry{position:relative;z-index:2;max-width:960px;margin:0 auto;padding-top:7vh}
 .hero{text-align:center;margin:0 0 46px}
 .hero .top{display:flex;justify-content:flex-end;align-items:flex-start;gap:10px;margin-bottom:4vh}
@@ -1057,7 +1065,7 @@ a.cta:active{transform:translateY(0)}
         </div>
       </div>
     </div>
-    <div class="buildtag">build 2026-08-29 18:23</div>
+    <div class="buildtag">build 2026-09-03 17:40</div>
     <div class="kick" data-i="landKick">World · a living village</div>
     <h1 data-i="landTitle">A world that does not stop when you leave.</h1>
     <p class="sub" data-i="landSub"></p>
@@ -1230,7 +1238,7 @@ a.cta:active{transform:translateY(0)}
 <script src="/ui-strings.js"></script>
 <script>
 // BUILD STAMP - which file the browser actually runs.
-window.BUILD='2026-08-29 18:23';console.log('Living Village build', window.BUILD);
+window.BUILD='2026-09-03 17:40';console.log('Living Village build', window.BUILD);
 // ERRORS CONFESS THEMSELVES: every uncaught error and rejected promise is
 // beaconed to the server log with the build stamp, so a broken browser state
 // is visible from the outside. Throttled; never throws itself.
@@ -1515,6 +1523,7 @@ function show(w) {
     paintEntry();
   }
   document.body.classList.toggle('landing', w === 'entry');
+  if (w !== 'entry') document.body.classList.remove('creating');
   // the atmosphere layer exists only while you stand in the world
   document.body.classList.toggle('playing', w === 'play');
   for (const s of ['entry', 'play', 'obs', 'life', 'map']) $(s).classList.toggle('hidden', s !== w);
@@ -1533,7 +1542,8 @@ $('signOut').onclick = async () => {
   localStorage.removeItem('world.me');
   localStorage.removeItem('world.travel');
   MODE = 'login';
-  $('createCard').classList.add('hidden');
+  NEEDS_BODY = false;
+  leaveCreate();
   $('authCard').classList.remove('hidden');
   $('regCard').classList.remove('hidden');
   $('loginBtn').classList.remove('hidden');
@@ -1714,18 +1724,38 @@ $('aGo').onclick = async () => {
 const msg = (c) => refusal({ error: c });
 
 // ---------- stepping in ----------
+// An account with no body: the door's button leads to the character form
+// instead of the register page. Set by showCreate(), read by the click.
+let NEEDS_BODY = false;
+function enterCreate() {
+  document.body.classList.add('creating');
+  $('createCard').classList.remove('hidden');
+  $('loginPop').classList.add('hidden');
+  window.scrollTo(0, 0);
+}
+function leaveCreate() {
+  document.body.classList.remove('creating');
+  $('createCard').classList.add('hidden');
+}
+$('regCard').addEventListener('click', (e) => {
+  if (!TOKEN || !NEEDS_BODY) return; // no account yet: the register page, as the link says
+  e.preventDefault();
+  enterCreate();
+});
+
 async function showCreate() {
-  $('authCard').classList.add('hidden'); $('createCard').classList.remove('hidden');
-  // The name typed at the register-page door, carried across the redirect.
+  $('authCard').classList.add('hidden');
+  $('hud').classList.add('hidden');
+  NEEDS_BODY = true;
+  // The door keeps its button and its sign-in; only the form is prepared
+  // here. Straight from the register page (the wish for a name is still in
+  // storage) the player has already knocked, so the form opens at once.
+  let fresh = false;
   try {
     const wish = localStorage.getItem('world.regNick');
-    if (wish && !$('cNick').value) { $('cNick').value = wish; localStorage.removeItem('world.regNick'); }
+    if (wish && !$('cNick').value) { $('cNick').value = wish; localStorage.removeItem('world.regNick'); fresh = true; }
   } catch { /* storage may be blocked; the field is still there to type in */ }
-  // An account exists now: the door's own forms step aside.
-  $('regCard').classList.add('hidden');
-  $('loginPop').classList.add('hidden');
-  $('loginBtn').classList.add('hidden');
-  $('hud').classList.add('hidden');
+  if (fresh) enterCreate(); else leaveCreate();
   // If there WAS somebody, say so before offering a new one. The cause and the
   // day belong here too and the world does not expose them to a player without
   // a body (see docs/ui-api-requests.md); saying only what is true is still

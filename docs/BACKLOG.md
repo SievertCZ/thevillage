@@ -310,3 +310,38 @@ top of claims and beliefs. A `GRAMMAR_VERSION` bump.
 - [ ] **The tally and the dependence graph** — power measured as people, not coin.
 - [ ] **Succession** — an epitaph instead of a 401, and the account continues as
       the heir, with the estate, the debts and the family's name.
+
+---
+
+## TO DO 2026-09-03
+
+Ordered. The first item is the one the village dies without.
+
+1. [ ] **The treasury pays wages (obecní robota).** Measured after ADR-0018: 1 524 of 1 940
+       coin back in the treasury by year eight, half the village dead of "illness" at
+       `food_days` −3…−5. Coin drains to the common purse faster than the parish buy-in
+       returns it, and when nobody works a field there is nothing to buy. Fix, structural:
+       land with no heir goes to the **parish** (not `NULL`); the parish hires anybody at the
+       customary wage **out of the treasury** to work its own fields and the fields of owners
+       who cannot pay; the harvest goes into the common store, relief comes out of it.
+       One function in `tick.ts` beside `parishBuysIn`, one change in `bequeath`.
+       Acceptance: `scripts/century.ts --years 25` on seeds 777 and 20260827 — alive at year
+       15, births > 0, at least one death of age.
+2. [ ] **Illness should not execute the hungry twice.** `deathChance` adds 0.25 for `hungry`
+       on top of `frail`; a starving man dies of fever at 35 % a week before hunger would take
+       him. Decide whether that is the design; if not, cap the hungry term.
+3. [ ] **300 souls.** `seed/populate.ts`: households from an age pyramid (parents, children,
+       siblings, trades, natures, names via `nameChild`), land at ~0.2 ha a head
+       (8–10 fields, more houses as places), 120 first, then 300. Perf: `rungIndex` full scan
+       (`relationships.ts:707`), `shocks.ts:207`, locality bound by society.
+4. [ ] **`tsc --noEmit`: 116 errors.** `native.ts` 31, `server.ts` 20, `engine.ts` 15;
+       `Observation` lacks `toward`, `underAttack`, `injuries` that the runtime has.
+       Fix in one pass, then gate CI on it.
+5. [ ] **Herd or our proxy, not both.** Herd already has `thevillage → :8787`; drop
+       `dev-proxy80` or document the choice. `dev-proxy80` dies when the upstream restarts.
+6. [ ] **PR #1 merge** (owner) — CodeRabbit round 2 on the later commits unread by choice.
+7. [ ] **ATLAS Channel B token** for thevillage; register ADR-0016/0017/0018 as decisions.
+8. [ ] **§6a steps 1–4** (causal trace, suspicion decay, bare suspicion into the graph,
+       BELIEF → GOAL) — after 1.
+9. [ ] Age pyramid in the seed (34 adults, no children, window closes in year 21).
+10. [ ] `WarNews` through a carrier, `newcomer()`, the 1415 slice — historical-pressure §12.

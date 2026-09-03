@@ -30,6 +30,7 @@ import type {
   WorldTime,
 } from '../core/types.ts';
 import { DAYS_PER_YEAR, FOUNDING_YEAR_AD, PHASES } from '../core/types.ts';
+import { ensureShockTables } from './shocks.ts';
 import { clamp, clamp01, makeIdGen, makeRng, type Rng } from '../core/util.ts';
 import {
   activeBrawlAt, answered, brawlOf, callToAnswer, combatCapacity, drank,
@@ -180,6 +181,9 @@ export class World {
   private counters = new Map<string, () => string>();
 
   constructor(db: DB) {
+    // The sky exists from the first request, not from the first dawn: /api/news read
+    // `sky` on a fresh world before the shock layer had run once and answered 500.
+    ensureShockTables(db);
     this.db = db;
     const w = one<{ rng_state: number }>(db, 'SELECT rng_state FROM world WHERE id = 1');
     this.rng = makeRng(w ? w.rng_state : 1);
