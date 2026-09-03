@@ -2310,19 +2310,22 @@ function pictureOf(
     if (!ev || (me && !canPerceive(world, me.id, ev, seen))) {
       return json(res, 404, { error: 'no such event' });
     }
-    // THE CHAIN STOPS AT THE FIRST THING YOU CANNOT SEE, rather than closing
-    // over the gap. `world.why` returns a flat walk with no parent links, so
-    // dropping single nodes would leave a cause at depth two attributed to an
-    // edge whose depth-one parent had been removed - a story with a hole in it
-    // presented as a story without one. Truncating is the honest shape: we can
-    // trace it back this far and no further, which is the same answer
-    // ADR-0001 gives when no edge was recorded at all.
+    // A BRANCH STOPS AT THE FIRST THING YOU CANNOT SEE, rather than closing
+    // over the gap: dropping a single node would leave a cause at depth two
+    // attributed to an edge whose parent had been removed - a story with a
+    // hole in it presented as a story without one. So everything reached
+    // THROUGH a blind cause goes with it, and nothing else does. The first
+    // version cut the whole walk at the shallowest blind depth, which hid a
+    // visible cause of your own act whenever an unrelated private one stood
+    // beside it. The walk is breadth-first, so a node's `via` is always
+    // decided before the node.
     const walk = world.why(id);
-    const blind = me
-      ? walk.filter((c) => !canPerceive(world, me.id, c.event, seen)).map((c) => c.depth)
-      : [];
-    const floor = blind.length ? Math.min(...blind) : Infinity;
-    const chain = walk.filter((c) => c.depth < floor);
+    const dropped = new Set<string>();
+    const chain = walk.filter((c) => {
+      const hidden = dropped.has(c.via) || (me !== null && !canPerceive(world, me.id, c.event, seen));
+      if (hidden) dropped.add(c.event.id);
+      return !hidden;
+    });
     json(res, 200, {
       event: { id: ev.id, tick: ev.tick, type: ev.type, text: render(locale, ev.textKey, ev.textParams) },
       // An empty chain is an honest answer. The world does not invent a story

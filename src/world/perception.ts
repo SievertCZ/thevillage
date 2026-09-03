@@ -531,6 +531,11 @@ export function availableActions(
     // ladder does the deciding; this only decides what is worth SHOWING, and
     // showing a rung that cannot be taken is how the affordance list came to
     // lie in the first place.
+    // One entry per verb across everybody present. An offered rung with one
+    // person beats a waiting rung with another: the de-duplication at the end
+    // keeps the FIRST entry, and when that was the greyed one the client
+    // disabled a kiss that was there for the taking.
+    const rungs = new Map<string, string | null>();
     for (const o of others) {
       const step = nextRung(world.db, self, o, world.tick);
       const rung = step.offered ?? step.considered;
@@ -541,9 +546,10 @@ export function availableActions(
       // had never spoken to her: nothing, and `flirt`. Waiting two phases is a
       // fact about the world and belongs on the board; being refused outright
       // still shows nothing, because that is a fact about her.
-      if (step.offered) add(verb);
-      else if (step.reasonKey === 'bond.block.tooFast') add(verb, step.reasonKey);
+      if (step.offered) rungs.set(verb, null);
+      else if (step.reasonKey === 'bond.block.tooFast' && !rungs.has(verb)) rungs.set(verb, step.reasonKey);
     }
+    for (const [verb, blocked] of rungs) add(verb, blocked ?? undefined);
 
     // Answering what somebody did to you. The half of every relationship that
     // moves the ANSWERER's own feelings, and without it on the board a player

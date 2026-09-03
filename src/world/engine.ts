@@ -682,8 +682,13 @@ export class World {
    * written when acts committed - it never infers. When an edge is missing the
    * answer is "we do not know", not a plausible invented story.
    */
-  why(eventId: ID, maxDepth = 6): { event: WorldEvent; kind: string; depth: number }[] {
-    const out: { event: WorldEvent; kind: string; depth: number }[] = [];
+  /**
+   * The causes behind an event, breadth-first. `via` is the event each cause
+   * was reached THROUGH - the child on the edge - so a caller who must hide
+   * one cause can drop what hangs from it and nothing else.
+   */
+  why(eventId: ID, maxDepth = 6): { event: WorldEvent; kind: string; depth: number; via: ID }[] {
+    const out: { event: WorldEvent; kind: string; depth: number; via: ID }[] = [];
     const seen = new Set<string>([eventId]);
     let frontier = [{ id: eventId, depth: 0 }];
     while (frontier.length > 0) {
@@ -700,7 +705,7 @@ export class World {
           seen.add(p.parent_id);
           const ev = this.event(p.parent_id);
           if (!ev) continue;
-          out.push({ event: ev, kind: p.kind, depth: f.depth + 1 });
+          out.push({ event: ev, kind: p.kind, depth: f.depth + 1, via: f.id });
           next.push({ id: p.parent_id, depth: f.depth + 1 });
         }
       }

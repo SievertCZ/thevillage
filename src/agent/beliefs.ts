@@ -153,45 +153,6 @@ export function plannedStock(world: World, self: Character, placeId: ID, good: G
   return held.value + held.error * 0.5;
 }
 
-/** Hearing about a place from somebody who was there. Second-hand, and weaker. */
-export function toldAbout(
-  world: World,
-  listenerId: ID,
-  speakerId: ID,
-  placeId: ID,
-  good: Good,
-  value: number,
-  speakerTrust: number,
-): void {
-  const pid = propId(world, 'has_stock', placeId, good);
-  const existing = one<{ confidence: number }>(
-    world.db,
-    'SELECT confidence FROM beliefs WHERE character_id = ? AND proposition_id = ?',
-    listenerId,
-    pid,
-  );
-  const credence = clamp01(0.25 + speakerTrust * 0.5);
-  // Do not overwrite something seen with one's own eyes on stronger evidence.
-  if (existing && existing.confidence > credence) return;
-  run(
-    world.db,
-    `INSERT INTO beliefs (character_id, proposition_id, value, error, confidence, source, source_character_id, hops, updated_tick)
-     VALUES (?, ?, ?, 2, ?, 'told', ?, 1, ?)
-     ON CONFLICT(character_id, proposition_id) DO UPDATE SET
-       value = ?, error = 2, confidence = ?, source = 'told', source_character_id = ?, hops = 1, updated_tick = ?`,
-    listenerId,
-    pid,
-    value,
-    credence,
-    speakerId,
-    world.tick,
-    value,
-    credence,
-    speakerId,
-    world.tick,
-  );
-}
-
 /** How wrong is this agent, right now, about everything they think they know? */
 export function delusion(world: World, characterId: ID): { checked: number; meanError: number } {
   const rows = all<{ proposition_id: string; value: number }>(

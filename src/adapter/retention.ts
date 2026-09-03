@@ -30,7 +30,7 @@ import { PHASES_PER_YEAR, seasonAt, phasesUntilGrowing } from '../world/seasons.
 import { warIntensity } from '../world/warfare.ts';
 import { theStarving } from '../world/survival.ts';
 import { artUrl } from '../visual/render.ts';
-import { bondText, discoveredBy, isNews, phrase, resolutionRank, threadKeyOf } from './chronicle.ts';
+import { NEWS_FLOOR, ROUTINE_NEWS, bondText, discoveredBy, isNews, phrase, resolutionRank, threadKeyOf } from './chronicle.ts';
 
 // ---------------------------------------------------------------------------
 // Last seen
@@ -257,6 +257,13 @@ export function sinceDigest(world: World, me: Character, locale: Locale): {
 
   // One scan feeds both buckets: everything public since the last visit that
   // clears the news floor (see isNews above), newest first.
+  //
+  // NARROW FIRST, THEN CAP. The cap used to run in SQL and the news filter in
+  // JavaScript, so a village's routine hum - several hundred `Worked`, `Moved`,
+  // `Ate` rows a day - ate the six hundred rows first and a player away for a
+  // week came back to the last day or two of it, silently. Same defect
+  // `broadcast` had, same fix: the floor and the routine list go in the query.
+  const routine = [...ROUTINE_NEWS];
   const newsRows = all<{
     id: string; tick: number; type: string; actor_id: string | null; target_id: string | null;
     text_key: string; text_params: string; payload: string; salience: number;
@@ -264,9 +271,12 @@ export function sinceDigest(world: World, me: Character, locale: Locale): {
     db,
     `SELECT id, tick, type, actor_id, target_id, text_key, text_params, payload, salience
        FROM events
-      WHERE tick >= ? AND visibility = 'public'
+      WHERE tick >= ? AND visibility = 'public' AND salience >= ?
+        AND type NOT IN (${routine.map(() => '?').join(',')})
       ORDER BY tick DESC, rowid DESC LIMIT 600`,
     since,
+    NEWS_FLOOR,
+    ...routine,
   ).filter((r) => isNews(r.type, r.salience));
 
   // Collapse each thread to its single most resolved row. The scan runs
