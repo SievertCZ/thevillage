@@ -20,6 +20,8 @@ from the code it governs. A decision is superseded, never deleted.
 | [0013](adr/0013-travel-costs-belong-to-the-road.md) | Travel costs belong to the road | accepted | `places.region`, `World.pathTo`, `move`, `ActionDef.duration` |
 | [0014](adr/0014-accounts-outlive-worlds.md) | Accounts outlive worlds | accepted | `openAccountsDb`, `data/accounts.sqlite`, `--fresh` |
 | [0015](adr/0015-acts-resolve-at-once.md) | Acts resolve at once | accepted | `/api/act`, `busyUntilTick`, `intentQuota`, `src/world/reactions.ts` |
+| [0016](adr/0016-a-social-causality-simulation.md) | The Living Village is a social-causality simulation | accepted | the shape of every feature; `goals`, `claims`, `beliefs`, `relationships`, the LLM boundary |
+| [0017](adr/0017-the-player-never-learns-the-verb-catalogue.md) | The player never needs to learn the verb catalogue | **proposed** | `public/index.html`, `availableActions`, `availableText`, every `hintKey` |
 
 ADR-0004 was written before the field it governs was renamed. What it calls an
 inhabitant's "nature" is the field now called `mind` (`native | human |
