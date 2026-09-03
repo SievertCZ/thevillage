@@ -45,6 +45,16 @@ export const DAYS_TO_DESPERATION = 5;
 /** The most food anybody can carry inside them. */
 export const MAX_RESERVE = 7;
 
+/**
+ * Hungry enough that food put in the hand never reaches the bag.
+ *
+ * One number, read both by the act (`gift`, which now feeds them) and by the
+ * sentence an onlooker is given for it (`react.giftHungry`, "takes it quickly
+ * and eats"). They were two numbers in two files, and the sentence was the only
+ * one of the pair that ever happened.
+ */
+export const HUNGRY_ENOUGH = 0.55;
+
 /** What a day of eating is worth, by what was eaten. */
 /**
  * What eating something is worth, in days.

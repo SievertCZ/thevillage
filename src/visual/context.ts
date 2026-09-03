@@ -7,7 +7,7 @@
 // Everything read here is read; nothing is written. The visual layer never
 // changes what is true, it only asks.
 
-import type { DB } from '../core/db.ts';
+import { one, type DB } from '../core/db.ts';
 import type { Character, Place } from '../core/types.ts';
 import { ADULT_AGE, bondBetween, rungState } from '../world/relationships.ts';
 import type { ImageContext } from './dataset.ts';

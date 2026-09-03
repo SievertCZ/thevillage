@@ -382,6 +382,8 @@ export type Belief = {
   confidence: number;
   source: BeliefSource;
   sourceCharacterId: ID | null;
+  /** Mouths between this belief and whoever saw the thing. 0 = you did. */
+  hops: number;
   updatedTick: number;
 };
 
@@ -391,6 +393,10 @@ export type Claim = {
   propositionId: ID;
   value: number;
   assertedBy: ID;
+  /** Who the speaker had it from. Null when they saw it themselves. */
+  heardFrom: ID | null;
+  /** How sure the speaker was as they said it - not how sure the hearer became. */
+  confidence: number;
   /** True when the speaker asserts something they do not themselves believe. */
   deceptive: boolean;
   hops: number;

@@ -20,8 +20,7 @@ import { sawThat, witnessPlace } from '../agent/beliefs.ts';
 import { suspect as suspectOf } from './crime.ts';
 import { execute, type World } from './engine.ts';
 import { decayFeelings } from './relationships.ts';
-import { employmentDay } from './employment.ts';
-import { ageEveryone, burnADay, conditionDrift, die, theStarving } from './survival.ts';
+import { ageEveryone, ate, burnADay, conditionDrift, die, theStarving } from './survival.ts';
 import { yieldMultiplier } from './estate.ts';
 import { electionDawn } from './elections.ts';
 import { onboardingDawn } from './onboarding.ts';
@@ -30,10 +29,12 @@ import { DUES_INTERVAL_DAYS, OFFICE_STIPEND, REFERENCE_PRICE, STIPEND_INTERVAL_D
 import {
   MAINTENANCE_COIN,
   SETTLEMENT_COIN,
+  WORKING_AGE,
   bearChild,
   birthOutcome,
   due as pregnanciesDue,
   endLife,
+  keptBy,
   nameChild,
   recordBirth,
   contextOfChild,
@@ -65,6 +66,21 @@ function totalHeld(world: World, good: string): number {
   );
   return r?.s ?? 0;
 }
+
+/**
+ * THE AGE AT WHICH A PERSON BEGINS TO DECIDE.
+ *
+ * Below it a child is carried, fed and watched; it has wants, and no way to
+ * pursue any of them that the grammar could carry. Three, because that is
+ * roughly when a person can cross a room on an errand of their own and say
+ * what they came for, and both of those are preconditions of every verb in the
+ * world.
+ *
+ * It sits beside `WORKING_AGE` in spirit and would be better beside it in
+ * `birth.ts`, with the rest of what an age means. It is here because that file
+ * belongs to somebody else this round.
+ */
+const MINDED_AGE = 3;
 
 /** Intents submitted through the World Adapter, waiting for the next tick. */
 const pending: ActionIntent[] = [];
@@ -169,6 +185,22 @@ export function tick(world: World): TickReport {
     // Once a day, wants shift with circumstances: a sated need stops
     // motivating, and a starving man thinks of nothing else.
     if (world.tick % 4 === 0) driftMotivation(world, c);
+    // A NEWBORN DOES NOT DECIDE ANYTHING.
+    //
+    // This loop ran cognition for every living native mind with no age filter
+    // at all, and the world duly gave a child born at The Lantern House its
+    // first five phases: rest, rest, walk to the café, speak to Maya Fenn, walk
+    // to the chapel - aged sixteen days. By the twelfth phase it was working a
+    // field. It also walked out of the room it was born in, which is what
+    // `test/birth.test.ts` catches: nobody is born somewhere their mother was
+    // not standing, and a newborn does not follow her about either.
+    //
+    // The needs above still drift, because a metabolism is not a mind: an
+    // infant grows hungry, tired and lonely on the same clock as everybody, and
+    // it can starve, be grieved for and be inherited from. It simply has no
+    // intentions the world can execute. What happens instead is that somebody
+    // feeds it - see `childrenAreFed`.
+    if (c.age < MINDED_AGE) continue;
     const fresh = world.character(c.id);
     if (!fresh || fresh.busyUntilTick > world.tick) continue;
     const intent = decide(world, fresh);
@@ -272,7 +304,15 @@ function worldProcesses(world: World): void {
     for (const gone of ageEveryone(world.db, world.tick, world.rng)) {
       world.emit({
         type: 'Died',
-        placeId: null,
+        // A DEATH HAPPENS SOMEWHERE, and until now it happened nowhere.
+        //
+        // Eighteen deaths in a sixty-day run - the elected bailiff among them -
+        // carried no place, so not one of them reached the feed of the room the
+        // body was in, not one became the grief card the client already draws,
+        // and the weekly chronicle, which reads by place, dropped every one.
+        // The village never learned that its bailiff was dead. Dying does not
+        // move anybody: the row still says where they were standing.
+        placeId: world.character(gone.id)?.placeId ?? null,
         actorId: gone.id,
         visibility: 'public',
         salience: 0.9,
@@ -288,14 +328,22 @@ function worldProcesses(world: World): void {
   // measured against the end of it.
   if (time.phase === 'dawn' && world.tick > 0) burnADay(world.db);
 
+  // And then the ones who cannot feed themselves are fed, before the world
+  // counts who has run out.
+  if (time.phase === 'dawn' && world.tick > 0) childrenAreFed(world);
+
   // Nobody starves quietly overnight. Seven days from the last meal, checked
   // in the open at dawn, so a death is always something the village saw coming.
   if (time.phase === 'dawn' && world.tick > 0) {
     for (const c of theStarving(world.db, world.tick)) {
+      // Where they were when it caught up with them. Read before the death is
+      // written only because that is the order it happened in; the column
+      // survives either way.
+      const where = world.character(c.id)?.placeId ?? null;
       const left = die(world.db, c.id, world.tick, 'hunger');
       world.emit({
         type: 'Died',
-        placeId: null,
+        placeId: where,
         actorId: c.id,
         visibility: 'public',
         salience: 1,
@@ -378,28 +426,29 @@ function worldProcesses(world: World): void {
     }
   }
 
-  // Wages fall due once a day, whether or not the employer thinks about it.
-  // Without this an owner who simply never acts is never in arrears, and the
-  // whole unpaid-wages spiral is unreachable.
-  if (time.phase === 'dawn' && world.tick > 0) {
-    const day = employmentDay(world.db, world.tick);
-    for (const w of day.wages) {
-      const employer = world.character(w.employment.employerId);
-      const employee = world.character(w.employment.employeeId);
-      if (!employer || !employee) continue;
-      world.emit({
-        type: w.paid ? 'WagesPaid' : 'WagesMissed',
-        placeId: w.employment.placeId,
-        actorId: employer.id,
-        targetId: employee.id,
-        visibility: 'local',
-        salience: w.paid ? 0.15 : 0.45,
-        process: true,
-        textKey: w.paid ? 'ev.wagesPaid' : 'ev.wagesMissed',
-        textParams: { actor: employer.name, target: employee.name, coin: Math.round(w.amount) },
-      });
-    }
-  }
+  // A WAGE IS PAID FOR A SHIFT, AND IT IS PAID ONCE.
+  //
+  // A daily settlement used to run here as well, and the two paths paid the
+  // same morning's work twice: Tovin handed Sefa six coin at dawn and 4.8 again
+  // for the very shift it was meant to cover, on an arrangement written at 5.5.
+  // One employment collected five times in a single day. Coin was not minted -
+  // it came out of the master's purse - but a day's labour cost him four days'
+  // wages, which is not the economy anybody balanced.
+  //
+  // The shift is the authoritative path (`work` and `tend` in engine.ts), for
+  // three reasons. `wages.ts` is written in coin PER SHIFT and every price in
+  // the world is solved backwards from that table, so paying per day was
+  // measuring against a number that does not exist. A shift is also the only
+  // moment the world knows what the work actually was - a day at the forge is
+  // not a day in a field, and a wage in kind can only be paid out of the heap
+  // that was just lifted, which is what feeds a hungry man on a broke master's
+  // land. And it is where the arrears already accrue: an employer who cannot
+  // find the coin still gets his `WagesMissed` and his `unpaid_days`, so the
+  // spiral this block was written for is reachable without it.
+  //
+  // What is genuinely lost is the idle employer who never acts and is never in
+  // arrears. That is now correct rather than missing: nobody worked, so nothing
+  // is owed. An employer who wants to settle up anyway still has `pay_wages`.
 
   // THE SEASON, WHICH UNTIL NOW DID NOT EXIST.
   //
@@ -509,6 +558,46 @@ function worldProcesses(world: World): void {
           });
         }
       }
+    }
+  }
+}
+
+/**
+ * A CHILD EATS FROM THE FAMILY STORE.
+ *
+ * Nothing in this world had ever fed a child. Under-twelves stayed alive by
+ * working fields at eight months old, which is exactly how the missing age gate
+ * stayed invisible for so long: cognition was standing in for a parent. Close
+ * that gate without this and every child born starves inside nine days, and the
+ * village that finally learned to make people would be killing all of them.
+ *
+ * `keptBy` has existed since households did and had never once been called. It
+ * answers precisely the right question - whose larder does this child eat from,
+ * the household first and then any parent outside it - and this is the one
+ * place in the world that needs the answer. Nobody DECIDES to feed their child
+ * any more than anybody decides to give birth; it is what a household IS, so it
+ * is written here beside the harvest and not as a verb.
+ *
+ * It comes out of a real store or it does not happen. A family with nothing
+ * cannot feed anybody, and then the child goes hungry alongside them - which is
+ * the pressure, and the reason the parish keeps a common store at all.
+ */
+function childrenAreFed(world: World): void {
+  // Porridge before ale, for a child.
+  const forAChild: Good[] = ['bread', 'meat', 'grain', 'ale'];
+  for (const child of world.livingCharacters()) {
+    if (child.age >= WORKING_AGE) continue;
+    // A day still in them is a day they do not need feeding.
+    if ((child.foodDays ?? 0) >= 1) continue;
+    for (const keeper of keptBy(world.db, child.id)) {
+      if (keeper === child.id) continue;
+      // A whole unit or nothing: a family that cannot spare a loaf has not got
+      // one to halve, and `ate` books meals whole.
+      const good = forAChild.find((g) => world.stock(keeper, g) >= 1);
+      if (!good) continue;
+      world.addStock(keeper, good, -1);
+      ate(world.db, child.id, good, world.tick);
+      break;
     }
   }
 }
@@ -844,11 +933,17 @@ function parishFeedsTheHungry(world: World): void {
 
   // WHAT RELIEF HANDS OUT MUST BE SOMETHING A MOUTH CAN USE.
   //
-  // The dole used to be grain - and grain is not food any more. A starving
-  // man was handed raw wheat and died with it in his bag, fourteen times in
-  // one run, while the store still held three hundred sacks. The parish gives
-  // what can be EATEN first, and grain only when the shelf of edible things is
-  // bare - at which point it is at least something to sell or mill.
+  // The dole used to be grain, and a starving man was handed raw wheat and
+  // died with it in his bag fourteen times in one run while the store still
+  // held three hundred sacks. That was a world in which grain was not food and
+  // the engine's own eat verb refused it - which was half true and half a bug,
+  // and both halves are now closed: porridge is a meal (`FOOD_DAYS.grain`) and
+  // the verb finally serves it.
+  //
+  // The order below stands anyway, and for the better reason. Bread and meat
+  // put two and three days into a man against grain's one, so a parish with a
+  // shelf of loaves and a barn of wheat feeds twice as many people by reaching
+  // for the loaves first. The grain follows immediately, out of the granary.
   const starving = all<{ id: string; name: string }>(
     world.db,
     'SELECT id, name FROM characters WHERE alive = 1 AND food_days < 1 ORDER BY food_days ASC LIMIT 8',

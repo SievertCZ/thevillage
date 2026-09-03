@@ -162,6 +162,69 @@ export function suspicionAgainst(db: DB, holderId: ID, suspectId: ID): number {
 }
 
 /**
+ * How much each kind of thing said about a man counts against him when there
+ * is a wage or a loan in it. `unfaithful` is not on the list - a man's
+ * marriage is not his employer's business - and neither is `owes`, because
+ * being in debt is the reason to want the work rather than a reason to be
+ * refused it.
+ */
+const DISREPUTE: Record<string, number | undefined> = {
+  stole: 1,
+  took_bribe: 0.9,
+  skimmed: 0.8,
+  lied_to: 0.55,
+};
+
+/**
+ * WHAT ONE MAN HAS AGAINST ANOTHER, AND HOW MUCH OF IT HE ACTUALLY CREDITS.
+ *
+ * `suspicionAgainst` above has computed half of this since this file was
+ * written, and its own comment says it "is what a hiring or a loan actually
+ * gets decided on" - and nothing outside this file had ever called it. That
+ * half is his own: he was standing there when the granary went light and he
+ * has had his ideas ever since. It is not evidence and it may be wrong.
+ *
+ * The other half is what he has been TOLD. Only HIS OWN rows are read - the
+ * `beliefs` table keyed by him, never `truth` (I-1) - and each one enters
+ * multiplied by his own credence in it and by nothing else, so a thing
+ * believed at 0.036 counts for 0.036 of what a thing seen counts for and no
+ * confidence is ever rounded up (ADR-0016, invariant 3).
+ *
+ * Asked about ONE man rather than handed whatever is at the front of his mind:
+ * a well-informed gossip whose ten strongest beliefs concern people in another
+ * parish must not thereby forgive the one standing in front of him.
+ *
+ * The VALUE is read before any of it is treated as a charge. A `stole`
+ * proposition can name the man who was ROBBED, at value 0 - the owner counting
+ * his stores short and not knowing whose hand it was - and without this every
+ * victim in the parish would be turned away from every door in it.
+ */
+export function disreputeOf(
+  db: DB,
+  holderId: ID,
+  suspectId: ID,
+): { weight: number; beliefIds: ID[] } {
+  const beliefIds: ID[] = [];
+  let weight = suspicionAgainst(db, holderId, suspectId);
+  const held = all<{ id: string; kind: string; value: number; confidence: number }>(
+    db,
+    `SELECT p.id, p.kind, b.value, b.confidence
+       FROM beliefs b JOIN propositions p ON p.id = b.proposition_id
+      WHERE b.character_id = ? AND p.subject = ?
+        AND p.kind IN ('stole','skimmed','took_bribe','lied_to') AND b.value > 0.5`,
+    holderId,
+    suspectId,
+  );
+  for (const k of held) {
+    const severity = DISREPUTE[k.kind];
+    if (severity === undefined) continue;
+    weight += severity * clamp01(k.confidence);
+    beliefIds.push(k.id);
+  }
+  return { weight: clamp01(weight), beliefIds };
+}
+
+/**
  * How many separate people hold something against them. This is the number that
  * actually ruins a life - not a reputation score, but the fact that the baker,
  * the miller and the bailiff each independently decided you are not to be

@@ -172,7 +172,7 @@ export const BOND_CS: Dict = {
   'act.flirt': 'Řekni něco, co jde zítra vzít zpátky. Musí to chtít oba.',
   'act.kiss': 'Polib ji/ho. Jen když už uchazení někam došlo — a jen když to chce taky.',
   'act.intimacy': 'Požádej o ten večer. Dva dospělí, oba chtějí, a svět s vámi dovnitř nejde.',
-  'actName.flirt': 'flirtoval(a)',
+  'actName.flirt': 'dát najevo zájem',
   'actName.kiss': 'políbil(a) ji/ho',
   'actName.intimacy': 'strávil(a) večer',
 

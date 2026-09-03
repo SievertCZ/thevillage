@@ -19,6 +19,7 @@
 //   - the receiver's own feelings decide the words, so the same gift from
 //     somebody they distrust reads differently.
 
+import { HUNGRY_ENOUGH } from './survival.ts';
 import type { Character, ID, LocalizedText, RelDim } from '../core/types.ts';
 import type { Relationship } from '../core/types.ts';
 
@@ -68,7 +69,10 @@ export function reactionTo(input: ReactionInput): Reaction | null {
   let line: LocalizedText | null = null;
 
   if (type === 'gift' || type === 'give') {
-    const starving = (receiver.needs.hunger ?? 0) > 0.55;
+    // The same threshold the act uses, so the picture and the fact agree: over
+    // this line the gift is eaten where it is handed over, and this is the
+    // sentence for that. Below it, it goes in the bag and gets a calmer line.
+    const starving = (receiver.needs.hunger ?? 0) > HUNGRY_ENOUGH;
     if (starving) line = { key: 'react.giftHungry', params };
     else if (big && warmth > 0.3) line = { key: 'react.giftWarm', params };
     else if (trust < -0.2) line = { key: 'react.giftWary', params };

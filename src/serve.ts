@@ -25,6 +25,30 @@ const value = (n: string, fallback: string) => {
 const DB_PATH = value('db', 'data/world.sqlite');
 const PORT = Number(value('port', '8787'));
 /**
+ * WHICH INTERFACE THE WORLD ANSWERS ON.
+ *
+ * Loopback, unless somebody asks for more in so many words. The process used
+ * to bind 0.0.0.0, so a laptop on a café network served the entire village -
+ * perception, the causal log, the event stream - to everyone else on that
+ * network, and every defect in the adapter was a remote one. Nothing about the
+ * normal way of playing needs that: the browser is on this machine, and the
+ * Herd proxy in front of http://thevillage.test/ speaks to 127.0.0.1.
+ *
+ * `--public` opens it to every interface and `--host <addr>` names one in
+ * particular (and wins, being the more specific of the two); both say so on the
+ * way up, because a world reachable from the network should never be a thing
+ * you find out by accident. Note `0.0.0.0` is IPv4 only - `--host ::` is the
+ * way to answer on both families.
+ */
+const HOST = value('host', flag('public') ? '0.0.0.0' : '127.0.0.1');
+/**
+ * Believe `x-forwarded-for`. Only meaningful with a reverse proxy in front
+ * (Herd's nginx sets it), and off by default because without one the header is
+ * just something the caller typed - and the rate limiter would then be counting
+ * a number the attacker chooses. See `sourceOf` in the adapter.
+ */
+const TRUST_PROXY = flag('trust-proxy');
+/**
  * How fast the world runs. `--pace real|brisk|fast|demo`, or a raw number of
  * real seconds per phase. Four phases make a world day.
  *
@@ -75,12 +99,14 @@ console.log(
 // deterministic core never sees them. No QWEN_BASE_URL = no timers at all.
 if (qwenConfigured()) {
   console.log('  Qwen: the village has a tongue (speech + rumours).');
-  setInterval(() => { breatheIntoSpeech(db).catch(() => {}); }, 20_000);
+  setInterval(() => { breatheIntoSpeech(db, LOCALE).catch(() => {}); }, 20_000);
   setInterval(() => { spinARumour(db, LOCALE).catch(() => {}); }, 60_000);
 }
 
 startServer(db, {
   port: PORT,
+  host: HOST,
+  trustProxy: TRUST_PROXY,
   phaseMs: PHASE_SECONDS * 1000,
   locale: LOCALE,
   accounts,

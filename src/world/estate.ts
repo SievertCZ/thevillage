@@ -129,7 +129,10 @@ export function markLevy(db: DB, tick: number): void {
 }
 
 /** A levy may not be raised more often than this. */
-export const LEVY_COOLDOWN = 8;
+// Half a game year between levies. The first constant was 8 ticks - TWO
+// DAYS - and Jan did the arithmetic every player would: "za chvíli nebudu
+// mít nic". A levy is an event a village argues about, not a subscription.
+export const LEVY_COOLDOWN = 176;
 
 export type Levied = { characterId: ID; name: string; paid: number; couldNotPay: boolean };
 

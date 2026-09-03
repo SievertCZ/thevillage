@@ -25,7 +25,8 @@ import type {
   Motivation,
   Need,
 } from '../core/types.ts';
-import { FACILITY_KINDS } from '../core/types.ts';
+import { FACILITY_KINDS, MOTIVATIONS } from '../core/types.ts';
+import { NEUTRAL, type Sensitivities } from '../core/nature.ts';
 import { clamp01 } from '../core/util.ts';
 import type { World } from '../world/engine.ts';
 import { gatherableOf, recipeOf } from '../world/engine.ts';
@@ -41,6 +42,7 @@ import {
   pendingCall,
 } from '../world/combat.ts';
 import { candidatesFor, ensureElectionTables, myBallot, openElection } from '../world/elections.ts';
+import { disreputeOf } from '../world/crime.ts';
 import { desperation, starvationOf } from '../world/survival.ts';
 import { harvestUrgency } from '../world/seasons.ts';
 import {
@@ -71,7 +73,8 @@ import {
   tendingCost,
 } from '../world/livestock.ts';
 import { FOOD_DAYS, REFERENCE_PRICE, customaryWage } from '../world/wages.ts';
-import { plannedStock } from './beliefs.ts';
+import { plannedStock, socialKnowledge } from './beliefs.ts';
+import type { Known } from './beliefs.ts';
 
 export type Candidate = {
   type: string;
@@ -80,6 +83,13 @@ export type Candidate = {
   /** Which need or motivation drove this, for the justification record. */
   driver: string;
   targetId?: ID;
+  /**
+   * Propositions this character's own beliefs about weighed on the score.
+   * Named by proposition, because a belief row is keyed by holder and
+   * proposition and has no id of its own; the holder is the actor. Empty
+   * unless something he thinks he knows actually moved the number.
+   */
+  beliefIds?: ID[];
 };
 
 /**
@@ -164,6 +174,72 @@ function recentTries(world: World, actorId: ID, type: string, targetId: ID | und
 function damp(count: number, k = 0.5): number {
   return 1 / (1 + count * k);
 }
+
+/** Temperament, with the gaps filled in. Mirrors `sensOf` in relationships.ts. */
+function dispositionOf(c: Character): Sensitivities {
+  return ({ ...NEUTRAL, ...c.sensitivities }) as Sensitivities;
+}
+
+/**
+ * How much of a secret each kind of thing is.
+ *
+ * Who works for whom is common knowledge that merely travels slowly; a bribe
+ * is not. This is a weight and not a gate - what it decides is whether the
+ * mundane is worth a breath, which is why the incurious never mention it and
+ * the curious cannot help themselves.
+ */
+const SECRECY: Record<string, number> = {
+  works_for: 0.05,
+  owes: 0.35,
+  courting: 0.55,
+  lied_to: 0.8,
+  skimmed: 0.95,
+  stole: 1,
+  took_bribe: 1,
+  unfaithful: 1,
+};
+
+/**
+ * HOW BADLY A PIECE OF NEWS WANTS TO BE PASSED ON.
+ *
+ * Deliberately the same arithmetic a witness already runs when they decide
+ * whether to carry what they just saw - the `gossip` consequence in
+ * `relationships.ts`: curiosity and an open tongue push it out, a rival for a
+ * subject sharpens it, and fondness for whoever it is about holds it back.
+ * Two rules for the same act living in two files with two answers is how a
+ * village ends up with two different ideas of who talks.
+ *
+ * It is a property of the news and the teller only. Who it gets told TO is
+ * scored at the candidate, because the same rumour is worth telling to one
+ * neighbour and not to another.
+ */
+function tellingWorth(world: World, self: Character, k: Known): number {
+  const s = dispositionOf(self);
+  const toSubject = getRelationship(world.db, self.id, k.subject).dims;
+  // An object is a person for `works_for` and `unfaithful`, and a sack of
+  // grain for `stole`. Only ask about the ones who can be felt about.
+  const other = k.object ? world.character(k.object) : null;
+  const toObject = other ? getRelationship(world.db, self.id, other.id).dims : null;
+  const rivalry = Math.max(0, toSubject.rivalry, toObject ? toObject.rivalry : 0);
+  const affection = Math.max(0, toSubject.affection, toObject ? toObject.affection : 0);
+  return (
+    clamp01(
+      s.curiosity * 0.6 +
+        rivalry * 0.5 +
+        (SECRECY[k.kind] ?? 0.3) * 0.35 +
+        s.socialOpenness * 0.2 -
+        affection * 0.5,
+    ) *
+    // You do not pass on what you barely credit yourself. Hearsay arrives
+    // weaker than sight and gets weaker again each time it is repeated, so
+    // this is also what makes a rumour die of distance rather than circulate
+    // for ever.
+    k.confidence
+  );
+}
+
+/** The floor a witness applies before carrying a thing at all. Same number. */
+const WORTH_TELLING = 0.45;
 
 /**
  * The best price this good fetches anywhere a person could reasonably carry it
@@ -1227,9 +1303,18 @@ export function candidates(world: World, self: Character): Candidate[] {
         );
         // Either the purse covers two days of it, or the barn does.
         if (wage < 1 || (self.coin < wage * 2 && barn < wage * 2)) continue;
+        // WHAT HE HAS HEARD ABOUT THE MAN HE IS ABOUT TO GIVE THE KEYS TO.
+        //
+        // "The parish takes your coin; the baker simply never employs you
+        // again, and that is worse" - crime.ts has said so since it was
+        // written, and this is the baker. A cautious master weighs a story
+        // more heavily than a careless one, because the whole of the cost is
+        // borne by whoever was wrong to trust.
+        const ill = disreputeOf(world.db, self.id, o.id);
         out.push({
           type: 'hire',
           params: { to: o.id, wage },
+          beliefIds: ill.beliefIds,
           score:
             (0.3 +
               // Wanting the shift is one thing. NEEDING it, because the oven is
@@ -1250,7 +1335,8 @@ export function candidates(world: World, self: Character): Candidate[] {
               rel.dims.familiarity * 0.5 +
               rel.dims.affection * 0.4 +
               room * 0.12 -
-              self.riskAversion * 0.25) *
+              self.riskAversion * 0.25 -
+              ill.weight * (0.8 + self.riskAversion * 1.2)) *
             // Asking the same person again and again is pestering, not commerce.
             damp(recentActs(world, self.id, 'hire', o.id), 1.2),
           driver: 'motivation:WEALTH',
@@ -1496,6 +1582,31 @@ export function candidates(world: World, self: Character): Candidate[] {
     }
   }
 
+  // --- THE HOUSE KEEPS ITS HOURS --------------------------------------------
+  //
+  // Jan walked into the Lantern House at dusk and found nobody home - the
+  // keeper was gossiping in the cafe and both women were lifting grain in
+  // South Field. Historically exactly backwards: day work is day work, but a
+  // house that sells company LIVES at dusk and night, and its people are
+  // there then, ready, or the house is nothing. The tie is employment at (or
+  // ownership of) a brothel-kind place; the pull beats field wages in the
+  // evening and vanishes at dawn.
+  {
+    const evening = ['dusk', 'night'].includes(world.time().phase);
+    if (evening) {
+      const house = world.places().find((pl) => pl.kind === 'brothel');
+      const emp = employmentOf(world.db, self.id);
+      const mine = house && (house.ownerId === self.id || (emp && emp.placeId === house.id));
+      if (house && mine && self.placeId !== house.id) {
+        out.push({
+          type: 'move', params: { to: house.id },
+          score: 1.15 + pressure(coinNeed) * 0.3,
+          driver: 'trade:company', targetId: null,
+        });
+      }
+    }
+  }
+
   // --- THE ELECTION WEEK -----------------------------------------------------
   //
   // When the call is out, politics is personal: a mind gives its voice to the
@@ -1649,6 +1760,24 @@ export function candidates(world: World, self: Character): Candidate[] {
     }
   }
 
+  // --- WHAT THE VILLAGE HAS TO SAY ABOUT ITSELF ---------------------------
+  //
+  // The grammar has had a mouth since `gossip` was written and the village has
+  // never once opened it, because nothing here proposed the verb: 645 of 645
+  // beliefs in a measured run were things people saw with their own eyes and
+  // not one was something they were told. A fact that cannot travel is not a
+  // social fact, it is scenery - so a secret could be witnessed by two people
+  // and go no further for the rest of their lives.
+  //
+  // Read once, outside the loop over the room: what is worth telling is a fact
+  // about the teller and the news. Who hears it is decided per person below.
+  const rumours = others.length === 0
+    ? []
+    : socialKnowledge(world, self.id, 10)
+        .map((k) => ({ k, worth: tellingWorth(world, self, k) }))
+        .filter((r) => r.worth >= WORTH_TELLING)
+        .sort((a, b) => b.worth - a.worth);
+
   // --- social -------------------------------------------------------------
   for (const o of others) {
     const rel = getRelationship(world.db, self.id, o.id);
@@ -1697,6 +1826,54 @@ export function candidates(world: World, self: Character): Candidate[] {
       driver: 'need:belonging',
       targetId: o.id,
     });
+
+    // Passing it on. The item is chosen for THIS listener rather than for the
+    // room, because of the one hard rule in it:
+    //
+    //   A PERSON DOES NOT GOSSIP TO THE SUBJECT OF THE GOSSIP.
+    //
+    // Not a penalty - an exclusion. Telling a man his own business to his face
+    // is a different act with a different cost, and the grammar already has
+    // two of them (`accuse`, `threaten`). Passing it to him as news would also
+    // hand him a `told` belief about himself weaker than the certainty he
+    // already has, which is nonsense the belief table should never hold.
+    const tale = rumours.find((r) => r.k.subject !== o.id && r.k.object !== o.id);
+    if (tale) {
+      // SAYING IT WHERE THE SUBJECT CAN HEAR is allowed and made rare, rather
+      // than forbidden. `gossip` is a LOCAL act: everybody standing there sees
+      // it said, the subject included. The discreet drop their voice and wait
+      // for another afternoon; somebody with little enough caution says it
+      // anyway, and should be able to - the world has to be able to produce
+      // the scene where a man hears his own name.
+      const overheard = others.some((c) => c.id === tale.k.subject || c.id === tale.k.object);
+      const discretion = overheard ? 0.15 + (1 - self.riskAversion) * 0.3 : 1;
+      out.push({
+        type: 'gossip',
+        params: { to: o.id, about: tale.k.propositionId },
+        // The plainest case of a belief moving a choice there is: without this
+        // row in his head there is no act at all, and the record should be
+        // able to say which one it was and therefore who he had it from.
+        beliefIds: [tale.k.propositionId],
+        score:
+          (0.18 + tale.worth * 1.5) *
+          // News is for people you know. A stranger gets the weather.
+          (0.4 + fam * 0.9 + Math.max(0, rel.dims.trust) * 0.3) *
+          discretion *
+          // The same max-of-many correction the greeting above carries: one
+          // person's readiness to talk is a fact about them, not about how
+          // many pairs of ears happen to be standing in the room.
+          crowd *
+          damp(recentActs(world, self.id, 'gossip', o.id), 0.9) *
+          // And NOBODY IS A RUMOUR MILL. Damped on telling anybody anything,
+          // the way charity is: a village of thirty is thirty chances in one
+          // afternoon to become the person who always has something, and a
+          // world where every idle phase produces a rumour is as wrong as one
+          // where none does.
+          damp(recentActs(world, self.id, 'gossip', undefined, 8), 0.55),
+        driver: 'social:gossip',
+        targetId: o.id,
+      });
+    }
 
     // --- THE LADDER ------------------------------------------------------
     //
@@ -1886,10 +2063,21 @@ export function candidates(world: World, self: Character): Candidate[] {
     }
 
     if (self.coin >= 10 && (o.needs.coin ?? 0) > 0.5 && rel.dims.trust > 0.1) {
+      // Credit is worse than a wage. A day's work at least gets done before
+      // the master finds out he was wrong about the man; coin handed over is
+      // gone the moment it leaves the purse, so the same story counts for more
+      // here than it does at the hiring.
+      const ill = disreputeOf(world.db, self.id, o.id);
       out.push({
         type: 'lend',
         params: { to: o.id, coin: Math.min(20, Math.round(self.coin * 0.3)), days: 4 },
-        score: 0.15 + mot(self, 'WEALTH') * 0.5 + rel.dims.trust * 0.4 + theirView.dims.obligation * 0.2,
+        beliefIds: ill.beliefIds,
+        score:
+          0.15 +
+          mot(self, 'WEALTH') * 0.5 +
+          rel.dims.trust * 0.4 +
+          theirView.dims.obligation * 0.2 -
+          ill.weight * 1.2,
         driver: 'motivation:WEALTH',
         targetId: o.id,
       });
@@ -2470,7 +2658,12 @@ export function decide(world: World, self: Character): ActionIntent | null {
   const memories = recallAbout(world, self.id, chosen.targetId);
   const justification: Justification = {
     goalId: null,
-    beliefIds: [],
+    // WHAT HE THOUGHT HE KNEW WHEN HE CHOSE. Empty in 100 % of intents since
+    // ADR-0001 promised the causal graph, because nothing a character believed
+    // about anybody had ever entered a score. A proposition id here means: he
+    // holds a belief about this, it weighed on the number below, and the row
+    // (`beliefs` keyed by him and it) carries who told him and how sure he was.
+    beliefIds: chosen.beliefIds ?? [],
     causeEventIds: recentCauses(world, self, chosen.driver),
     memoryIds: memories.map((m) => m.id),
     score: Math.round(chosen.score * 1000) / 1000,
@@ -2541,23 +2734,72 @@ function recentCauses(world: World, self: Character, driver: string): string[] {
  * So once a day, weight flows between motivations according to how life is
  * actually going:
  *
- *   fed and safe, for a while   SURVIVAL leaks into STATUS, WEALTH, LEGACY
+ *   fed and provisioned         SURVIVAL leaks back out across every other
+ *                               want, in the direction of the person's nature
  *   starving                    everything drains into SURVIVAL, fast
  *   rich beyond his caste       WEALTH leaks into STATUS and POWER - money he
  *                               cannot spend stops being the point of money
+ *
+ * The first two are the SAME RATE in both directions, which is the whole point
+ * and was the whole bug; see the note in the branch below.
  *
  * Small daily steps, deterministic, always normalised. Nature still matters:
  * the drift moves weight around, it does not invent a personality - a guarded
  * man grown rich becomes a guarded patron, not a different person.
  */
+/**
+ * WHAT A PERSON REACHES FOR WHEN THEY ARE NOT AFRAID.
+ *
+ * Sensitivities point inward (ADR-0011): they govern how strongly somebody
+ * registers what happens to them, and this is exactly that reading applied to
+ * an empty afternoon. Whose company is worth having, whether a name outlasting
+ * you is worth anything, whether a slight is worth remembering - the answers
+ * differ by temperament, and until now nothing in cognition ever asked.
+ *
+ * A direction, not a personality. It weights where freed weight goes; the
+ * weight itself comes from the life the person is actually living.
+ */
+function appetite(s: Sensitivities): Record<string, number> {
+  return {
+    WEALTH: 0.2 + s.lossAversion * 0.5,
+    POWER: 0.1 + s.statusSensitivity * 0.4 + s.riskTolerance * 0.2,
+    KIN: 0.2 + s.commitmentStrength * 0.5,
+    STATUS: 0.1 + s.statusSensitivity * 0.6,
+    FAITH: 0.15 + (1 - s.riskTolerance) * 0.3,
+    // Cautious of everyone and careless of consequence is what nurses a grudge.
+    VENGEANCE: 0.05 + s.riskTolerance * 0.25 + (1 - s.trustSensitivity) * 0.15,
+    LEGACY: 0.15 + s.curiosity * 0.35 + s.commitmentStrength * 0.2,
+    INTIMACY: 0.15 + s.socialOpenness * 0.5,
+  };
+}
+
 export function driftMotivation(world: World, self: Character): void {
   const m = { ...self.motivation } as Record<string, number>;
   const total = Object.values(m).reduce((a, b) => a + (b ?? 0), 0);
   if (total <= 0) return;
 
-  const st = starvationOf(world.db, self.id);
-  const reserve = st ? st.reserve : 0;
-  const RATE = 0.012;
+  // WHAT A PERSON HAS TO EAT, not what is in them this minute.
+  //
+  // The reserve counts days of food in the body and nothing else, so a miller
+  // sitting on forty sacks read as a man with an empty larder every morning
+  // before he had eaten - and the drain below fired on him, day after day,
+  // while he was the best-provisioned person in the parish. A sack of grain is
+  // a day of food that has not been eaten yet. A man knows the difference
+  // between an empty stomach and an empty barn, and until now this did not.
+  //
+  // Same arithmetic as `mealsInHand` in `candidates`, off the same table:
+  // counting a sack of chaff as a meal is how a bag of nothing came to look
+  // like a larder.
+  const st = starvationOf(world.db, self.id, world.tick);
+  const inv = world.inventory(self.id);
+  const security = st.reserve + FOODS.reduce((n, g) => n + (inv[g] ?? 0) * (FOOD_DAYS[g] ?? 0), 0);
+
+  /** Per day, as a share of what is there. The way down and the way back. */
+  const RATE = 0.12;
+  /** Money past your station drifts more slowly; nothing about it is urgent. */
+  const RICH_RATE = 0.012;
+  /** Nobody stops wanting to live. Comfort quietens survival, it never ends it. */
+  const NEVER_BELOW = 0.1;
 
   const move = (from: string, to: string[], amount: number) => {
     const have = m[from] ?? 0;
@@ -2567,22 +2809,65 @@ export function driftMotivation(world: World, self: Character): void {
     for (const t of to) m[t] = (m[t] ?? 0) + take / to.length;
   };
 
-  if (reserve <= 0) {
+  const rest = MOTIVATIONS.filter((k) => k !== 'SURVIVAL') as string[];
+
+  if (security <= 0) {
     // Hunger is not one appetite among many. It empties the others.
-    for (const k of Object.keys(m)) {
-      if (k === 'SURVIVAL') continue;
-      move(k, ['SURVIVAL'], (m[k] ?? 0) * 0.12);
+    for (const k of rest) move(k, ['SURVIVAL'], (m[k] ?? 0) * RATE);
+  } else {
+    // THE WAY BACK HAS TO BE THE SAME SIZE AS THE WAY DOWN.
+    //
+    // It was not, and the asymmetry was ruinous. Twelve per cent of every
+    // motivation drained away per hungry day; twelve THOUSANDTHS came back per
+    // fed one, into three of the nine axes, behind a `reserve >= 5` gate that
+    // a village living on porridge almost never cleared. KIN, FAITH,
+    // VENGEANCE, INTIMACY and POWER had no way back at all.
+    //
+    // So the state was absorbing. Pressed down once, a want never returned,
+    // however many comfortable weeks followed: mean motivation entropy fell
+    // 1.95 at day three to 0.34 at day forty-five, and thirty-three of
+    // thirty-four people sat at SURVIVAL 0.97. Everybody wanted the same one
+    // thing, so `urgeToRise` read a village with no ambition in it and
+    // switched the caste ladder off - and a parish of identical hungry people
+    // has no social life to talk about either.
+    //
+    // A frightened man who has been safe for a fortnight stops being a
+    // frightened man. That is the physics. Anything else is an absorbing state
+    // wearing the word "drift".
+    //
+    // Eased in rather than gated: one day's grain in hand is not yet ease, and
+    // a full barn is. Between security 1 and 5 the way back opens gradually,
+    // which is also the band most of the village actually lives in.
+    const ease = clamp01((security - 1) / 4);
+    const give = Math.max(0, (m.SURVIVAL ?? 0) - NEVER_BELOW) * RATE * ease;
+    if (give > 0.0005) {
+      // WHERE THE FREED WEIGHT LANDS, and why it is not spread evenly.
+      //
+      // An even spread would hand every comfortable villager the same
+      // comfortable personality, which is the erasure this fix exists to undo
+      // wearing better numbers. Disposition is the one surviving record of who
+      // somebody was before the winter pressed them flat (ADR-0011: nature is
+      // a disposition, not a class), so it decides the direction, blended with
+      // whatever shape is left of them so that recovery is not a second
+      // rewriting of the person.
+      const bent = appetite(dispositionOf(self));
+      const held = rest.reduce((a, k) => a + (m[k] ?? 0), 0);
+      const w = rest.map(
+        (k) => (bent[k] ?? 0.2) * 0.6 + (held > 0 ? (m[k] ?? 0) / held : 0) * 0.4,
+      );
+      const sumW = w.reduce((a, b) => a + b, 0) || 1;
+      m.SURVIVAL = (m.SURVIVAL ?? 0) - give;
+      rest.forEach((k, i) => {
+        m[k] = (m[k] ?? 0) + (give * w[i]) / sumW;
+      });
     }
-  } else if (reserve >= 5) {
-    // The larder has been full long enough to stop being interesting.
-    move('SURVIVAL', ['STATUS', 'WEALTH', 'LEGACY'], RATE);
   }
 
   // Money past what your station can use stops being the point of money.
   const ceiling = ceilingFromCoin(self.coin);
   const standing = standingFor(world.db, self.id);
   if (ceiling > standing + 1) {
-    move('WEALTH', ['STATUS', 'POWER'], RATE * (ceiling - standing));
+    move('WEALTH', ['STATUS', 'POWER'], RICH_RATE * (ceiling - standing));
   }
 
   // Renormalise and write back.

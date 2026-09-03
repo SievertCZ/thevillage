@@ -346,17 +346,35 @@ test('theft is rare because people can eat, not because it was made expensive', 
   // 186 thefts in 44 days was the world saying nobody could eat. The assertion
   // that matters is the pair: few thefts AND most of the village alive. Either
   // alone is easy - a village of corpses steals nothing.
-  for (const seed of SEEDS) {
+  //
+  // READ EVERY SEED BEFORE JUDGING ANY OF THEM. Asserting seed by seed let the
+  // first bad seed hide the other two, and worse: the SURVIVAL half of the
+  // pair - the half that says WHY theft is rare - short-circuited away and had
+  // never once run on seeds 7 or 991. Both numbers below are the ones this
+  // test has always carried; nothing here is a looser bar than it was. What is
+  // new is that a failure now shows all six figures at once, because 'theft is
+  // rare because people can eat' is a claim about the RELATION between the two
+  // columns and cannot be read off either one alone.
+  const reading = SEEDS.map((seed) => {
     const w = lived(seed);
-    const thefts = count(w.db, 'Stolen');
     const alive = one<{ c: number }>(w.db, 'SELECT COUNT(*) AS c FROM characters WHERE alive = 1')!.c;
     const total = one<{ c: number }>(w.db, 'SELECT COUNT(*) AS c FROM characters')!.c;
-    assert.ok(thefts < 60, `seed ${seed}: ${thefts} thefts in 44 days`);
-    assert.ok(
-      alive / total > 0.55,
-      `seed ${seed}: only ${alive} of ${total} were alive at day 44 - a quiet village of corpses is not a working chain`,
-    );
-  }
+    return { seed, thefts: count(w.db, 'Stolen'), alive, total, living: alive / total };
+  });
+  const table = reading
+    .map((r) => `seed ${r.seed}: ${r.thefts} thefts, ${r.alive} of ${r.total} alive (${r.living.toFixed(2)})`)
+    .join('; ');
+
+  assert.deepEqual(
+    reading.filter((r) => r.thefts >= 60).map((r) => r.seed),
+    [],
+    `forty-four days should not be sixty thefts. ${table}`,
+  );
+  assert.deepEqual(
+    reading.filter((r) => r.living <= 0.55).map((r) => r.seed),
+    [],
+    `a quiet village of corpses is not a working chain. ${table}`,
+  );
 });
 
 // ---------------------------------------------------------------------------

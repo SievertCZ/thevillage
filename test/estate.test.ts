@@ -86,11 +86,20 @@ test('with no family it goes to the parish, and NOT to the bailiff personally', 
   const before = one<{ q: number }>(
     db, "SELECT IFNULL(qty, 0) AS q FROM inventory WHERE owner_id = ? AND good = 'grain'", bailiff!.id,
   )?.q ?? 0;
+  // The common store is not empty at dawn - the seed lays a cushion of the
+  // harvest's tithe in it - so the question this test asks is what the DEATH
+  // moved, not what is under the roof. A total would only be re-measuring the
+  // seed, and it would go wrong again the next time the seed changed its mind.
+  const commonBefore = parishHolds(db, 'grain');
 
   assert.equal(heirOf(db, man.id), null, 'the office is not an heir');
   die(db, man.id, 10, 'hunger');
 
-  assert.equal(parishHolds(db, 'grain'), had + 60, 'the whole estate is in the common store');
+  assert.equal(
+    parishHolds(db, 'grain') - commonBefore,
+    had + 60,
+    'the whole estate is in the common store, to the sack',
+  );
   const after = one<{ q: number }>(
     db, "SELECT IFNULL(qty, 0) AS q FROM inventory WHERE owner_id = ? AND good = 'grain'", bailiff!.id,
   )?.q ?? 0;
@@ -161,13 +170,23 @@ test('sharing it out reaches the hungriest, and is seen to', () => {
   if (!bailiff) return;
   intoCommonStore(db, granaryId(db), 'grain', 60, 0);
   run(db, 'UPDATE characters SET food_days = 0.5 WHERE alive = 1');
+  // Whatever else is under that roof, what matters is that handing sacks out
+  // takes them OUT: the store afterwards is the store before minus exactly
+  // what the village was told it got.
+  const inStore = parishHolds(db, 'grain');
 
   const fresh = new World(db);
   const before = fresh.character(bailiff.id)?.standing ?? 0;
   const r = act(fresh, bailiff.id, 'dispose_estate', { how: 'share' });
   assert.equal(r.ok, true, r.reason ?? '');
-  assert.ok((r.textParams?.qty as number) > 0);
-  assert.ok(parishHolds(db, 'grain') < 60, 'the store is lighter than it was');
+  const handedOut = r.textParams?.qty as number;
+  assert.ok(handedOut > 0);
+  const dropped = inStore - parishHolds(db, 'grain');
+  assert.ok(dropped > 0, `the store is lighter than it was, and it is lighter by ${dropped}`);
+  assert.equal(
+    dropped, handedOut,
+    'the sacks the village was told about are the sacks that actually left the store',
+  );
   assert.ok(
     (fresh.character(bailiff.id)?.standing ?? 0) > before,
     'feeding people out of the common store is the most visible thing an office can do',
@@ -199,5 +218,11 @@ test('an empty parish store is a refusal, not an empty ceremony', () => {
   const bailiff = bailiffOf(db);
   assert.ok(bailiff);
   if (!bailiff) return;
+  // A test about an EMPTY store has to empty it and say so. The seed lays a
+  // cushion of grain in the common store, and this assertion used to rely on
+  // the seed happening not to - which is how it quietly became a test of
+  // something else ('nobody_hungry', from a village that had just eaten).
+  run(db, "DELETE FROM granary_stores WHERE owner_id = 'parish'");
+  assert.equal(parishHolds(db, 'grain'), 0, 'nothing under the roof, which is the whole premise');
   assert.equal(act(new World(db), bailiff.id, 'dispose_estate', { how: 'share' }).code, 'nothing');
 });

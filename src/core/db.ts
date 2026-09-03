@@ -211,15 +211,24 @@ CREATE TABLE IF NOT EXISTS beliefs (
   confidence          REAL NOT NULL DEFAULT 0.5,
   source              TEXT NOT NULL,
   source_character_id TEXT,
+  -- Mouths between this belief and whoever actually saw the thing. 0 means
+  -- "I was there". Certainty has to decay against something.
+  hops                INTEGER NOT NULL DEFAULT 0,
   updated_tick        INTEGER NOT NULL,
   PRIMARY KEY (character_id, proposition_id)
 );
 
+-- SOMEBODY'S ASSERTION, which is neither a fact nor a belief (ADR-0016, I-3).
 CREATE TABLE IF NOT EXISTS claims (
   id             TEXT PRIMARY KEY,
   proposition_id TEXT NOT NULL,
   value          REAL NOT NULL,
   asserted_by    TEXT NOT NULL,
+  -- Who the speaker had it from; NULL when they saw it themselves.
+  heard_from     TEXT,
+  -- How sure the speaker was AS THEY SAID IT. "Josef says X" and "Josef
+  -- reckons X, maybe" are different statements.
+  confidence     REAL NOT NULL DEFAULT 0.5,
   deceptive      INTEGER NOT NULL DEFAULT 0,
   hops           INTEGER NOT NULL DEFAULT 0,
   created_tick   INTEGER NOT NULL
@@ -514,6 +523,18 @@ const ADDED_COLUMNS: [table: string, column: string, definition: string][] = [
   ['world', 'last_levy_tick', 'INTEGER NOT NULL DEFAULT 0'],
   ['employment', 'unpaid_days', 'INTEGER NOT NULL DEFAULT 0'],
   ['employment', 'skimmed', 'REAL NOT NULL DEFAULT 0'],
+  // How far this belief is from the person who actually saw the thing. Without
+  // it a rumour at the fourth remove is indistinguishable from an eyewitness,
+  // and certainty has nothing to decay against. 0 means "I was there".
+  ['beliefs', 'hops', 'INTEGER NOT NULL DEFAULT 0'],
+  // How sure the speaker was AS THEY SAID IT. A claim without this is only
+  // half a claim: "Josef says Vaclav is unfaithful" and "Josef reckons Vaclav
+  // might be" are different statements and the hearer should not take them
+  // the same way.
+  ['claims', 'confidence', 'REAL NOT NULL DEFAULT 0.5'],
+  // Who the speaker had it from, NULL when they saw it themselves. This is the
+  // provenance chain: the thing that lets a village trace a story back.
+  ['claims', 'heard_from', 'TEXT'],
 ];
 
 function migrateColumns(db: DB): void {

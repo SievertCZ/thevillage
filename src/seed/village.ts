@@ -359,8 +359,13 @@ export function seedVillage(
   ensureGranaryTables(db);
   run(
     db,
+    // `= 100`, not `+ 100`. Every other statement in this seed is idempotent -
+    // `INSERT OR REPLACE` throughout - and this one alone accumulated, so a
+    // second call left the parish with two hundred sacks and a third with three
+    // hundred. The comment above says the parish eats its cushion exactly once;
+    // the SQL said otherwise. Seeding twice must describe the same village.
     `INSERT INTO granary_stores (place_id, owner_id, good, qty, since) VALUES ('pl_granary', 'parish', 'grain', 100, 0)
-       ON CONFLICT(place_id, owner_id, good) DO UPDATE SET qty = qty + 100`,
+       ON CONFLICT(place_id, owner_id, good) DO UPDATE SET qty = 100`,
   );
   // Fills item_types, building_types, recipes and building_levels from the live
   // constants. Until this ran, a fresh world had empty content tables and every

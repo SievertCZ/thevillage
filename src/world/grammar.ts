@@ -64,6 +64,10 @@ export const ACTIONS: ActionDef[] = [
   { type: 'move', duration: 0, params: [P('to')], visibility: 'local', weight: 0.02, requiresCoPresence: false, hintKey: 'act.move', group: 'physical' },
   { type: 'wait', duration: 1, params: [], visibility: 'private', weight: 0.01, requiresCoPresence: false, hintKey: 'act.wait', group: 'physical' },
   { type: 'rest', duration: 1, params: [], visibility: 'private', weight: 0.01, requiresCoPresence: false, hintKey: 'act.rest', group: 'physical' },
+  // Buying comfort: end a rest early for coin. The coin is real and goes to
+  // whoever keeps the roof (or the parish when nobody does) - a sink, not a
+  // cheat: the effect was already paid for, this buys back the TIME.
+  { type: 'hasten', duration: 0, params: [], visibility: 'private', weight: 0.05, requiresCoPresence: false, hintKey: 'act.hasten', group: 'physical' },
   { type: 'eat', duration: 0, params: [G('good', true)], visibility: 'private', weight: 0.02, requiresCoPresence: false, hintKey: 'act.eat', group: 'physical' },
   { type: 'work', duration: 1, params: [], visibility: 'local', weight: 0.05, requiresCoPresence: false, hintKey: 'act.work', group: 'physical' },
   { type: 'gather', duration: 1, params: [], visibility: 'local', weight: 0.04, requiresCoPresence: false, hintKey: 'act.gather', group: 'physical' },
@@ -195,7 +199,7 @@ export const ACTIONS: ActionDef[] = [
   { type: 'distribute_relief', duration: 2, params: [G('good'), N('qty')], visibility: 'public', weight: 0.8, requiresCoPresence: false, hintKey: 'act.distribute_relief', group: 'institutional' },
 
   // creative
-  { type: 'found', duration: 4, params: [T('name'), T('kind'), N('coin')], visibility: 'public', weight: 0.95, requiresCoPresence: false, hintKey: 'act.found', group: 'creative' },
+  { type: 'found', duration: 4, params: [T('name'), T('kind'), N('coin'), N('phases', true)], visibility: 'public', weight: 0.95, requiresCoPresence: false, hintKey: 'act.found', group: 'creative' },
   { type: 'donate', duration: 0, params: [P('to'), N('coin')], visibility: 'public', weight: 0.5, requiresCoPresence: false, hintKey: 'act.donate', group: 'creative' },
 ];
 
