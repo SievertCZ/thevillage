@@ -28,7 +28,9 @@ import { bondBetween, getRelationship, impressionKey, rungState } from '../world
 import { childrenOf, pregnancyOf, showing } from '../world/birth.ts';
 import { PHASES_PER_YEAR, seasonAt, phasesUntilGrowing } from '../world/seasons.ts';
 import { warIntensity } from '../world/warfare.ts';
+import { theStarving } from '../world/survival.ts';
 import { artUrl } from '../visual/render.ts';
+import { bondText, discoveredBy, isNews, phrase, resolutionRank, threadKeyOf } from './chronicle.ts';
 
 // ---------------------------------------------------------------------------
 // Last seen
@@ -79,14 +81,18 @@ export function touchLastSeen(db: DB, characterId: ID, tick: number): void {
  */
 const MOMENT_TYPES = new Set([
   'Born', 'BornOutsideMarriage', 'Stillbirth',
-  'Married', 'Bond',
   'Hailstorm', 'LevyCalled', 'Conscripted', 'ReturnedFromWar',
   'Slaughtered', 'EstateShared', 'PublicWorks',
+  'ElectionDecided', 'HarvestFeast', 'ReliefDistributed',
 ]);
 
 export function isMoment(type: string): boolean {
-  // Every kind of death is a moment, however the engine spells it.
-  return MOMENT_TYPES.has(type) || type.startsWith('Died');
+  // Whole FAMILIES are matched by prefix: every kind of death and every kind
+  // of bond is a moment, however the engine spells it today or tomorrow. The
+  // literal 'Married'/'Bond' entries this list used to carry matched nothing
+  // the engine has emitted since bonds became `Bond:<kind>` - which is how a
+  // wedding stopped being a moment without anybody deciding it should.
+  return MOMENT_TYPES.has(type) || type.startsWith('Died') || type.startsWith('Bond');
 }
 
 // ---------------------------------------------------------------------------
@@ -116,7 +122,7 @@ function renderText(locale: Locale, key: string, params: Record<string, unknown>
         ? t(locale, v)
         : (v as string | number);
   }
-  return t(locale, key, resolved);
+  return phrase(locale, key, resolved);
 }
 
 // ---------------------------------------------------------------------------
@@ -141,21 +147,36 @@ export type DigestItem = {
   pattern?: string | null;
 };
 
-/** Public news about people. Only these types are ever reported second-hand. */
-const PEOPLE_NEWS = new Set([
-  'Born', 'BornOutsideMarriage', 'Stillbirth',
-  'Died', 'DiedOfIllness',
-  'Bond', 'Married',
-  'Conscripted', 'ReturnedFromWar',
-  'TookIll', 'Recovered',
-  'Slaughtered', 'Inherited',
-]);
+// --- what counts as news: a floor, not a ledger ----------------------------
+//
+// This used to be two hand-maintained type whitelists (PEOPLE_NEWS and
+// WORLD_NEWS), and they rotted the way every hand-kept mirror of the engine
+// rots: bonds became `Bond:<kind>` and every wedding vanished, elections,
+// taxes, feasts and relief were added and never listed, and six salience-1.0
+// accusations fell straight through. Measured on a 60-day run, the digest
+// delivered 9 % of high-salience events. A whitelist drops the unknown
+// SILENTLY, which is the worst possible failure mode for a story surface.
+//
+// So the selection is inverted: any PUBLIC event loud enough clears the floor
+// unless it is on the short exclusion list of routine hum below. The next
+// event type someone adds to the engine is delivered by default. Type names
+// are still consulted afterwards - but only to ROUTE a delivered event
+// (village-wide headline vs. news about a person you know) and to style it;
+// a type this file has never heard of still reaches the player.
 
-/** World headlines: no person needed, everybody hears them. */
-const WORLD_NEWS = new Set([
-  'WarNews', 'LevyCalled', 'Hailstorm', 'Murrain',
-  'SkyBrooding', 'SkyCleared', 'FieldsShut', 'Sown',
-  'PublicWorks', 'EstateShared',
+/**
+ * Village-wide acts: events with an actor that are nonetheless everybody's
+ * news - the tax, the relief, the seat, the feast. These route to the world
+ * headlines even when the player does not know the hand behind them; every
+ * other faced event routes to "people you know", behind the familiarity wall.
+ */
+const VILLAGE_WIDE = new Set([
+  'ElectionCalled', 'ElectionDecided', 'ElectionDeserted', 'OfficeVacated',
+  'OfficeTaken', 'OfficeClaimed', 'TaxLevied', 'DuesCollected', 'Requisitioned',
+  'ReliefDistributed', 'HarvestFeast', 'Sown', 'FieldsShut',
+  'PublicWorks', 'PublicWorksCommissioned', 'InstitutionFounded',
+  'LevyCalled', 'WarNews', 'Hailstorm', 'Murrain', 'SkyBrooding', 'SkyCleared',
+  'EstateShared',
 ]);
 
 const CAP_TO_YOU = 12;
@@ -234,7 +255,9 @@ export function sinceDigest(world: World, me: Character, locale: Locale): {
       .map((r) => r.to_id),
   );
 
-  const peopleRows = all<{
+  // One scan feeds both buckets: everything public since the last visit that
+  // clears the news floor (see isNews above), newest first.
+  const newsRows = all<{
     id: string; tick: number; type: string; actor_id: string | null; target_id: string | null;
     text_key: string; text_params: string; payload: string; salience: number;
   }>(
@@ -242,32 +265,65 @@ export function sinceDigest(world: World, me: Character, locale: Locale): {
     `SELECT id, tick, type, actor_id, target_id, text_key, text_params, payload, salience
        FROM events
       WHERE tick >= ? AND visibility = 'public'
-      ORDER BY tick DESC, rowid DESC LIMIT 400`,
+      ORDER BY tick DESC, rowid DESC LIMIT 600`,
     since,
-  ).filter(
-    (r) =>
-      PEOPLE_NEWS.has(r.type) &&
-      r.actor_id !== me.id &&
-      r.target_id !== me.id &&
-      ((r.actor_id && known.has(r.actor_id)) || (r.target_id && known.has(r.target_id))),
-  );
+  ).filter((r) => isNews(r.type, r.salience));
 
-  const people: DigestItem[] = peopleRows.slice(0, CAP_PEOPLE).map((r) => {
-    const params = pj<Record<string, unknown>>(r.text_params, {});
-    // Bond events are emitted with empty name params and a key the dictionaries
-    // do not carry, so they are rendered here from what the event actually
-    // holds: who, and what kind of bond. Public bonds only - already filtered.
-    let text: string;
-    if (r.type === 'Bond') {
-      const kind = String(pj<{ kind?: string }>(r.payload, {}).kind ?? 'companion');
-      const a = r.actor_id ? (world.character(r.actor_id)?.name ?? '') : '';
-      const b = r.target_id ? (world.character(r.target_id)?.name ?? '') : '';
-      text = t(locale, `bondNews.${kind}`, { a, b });
-    } else {
-      text = renderText(locale, r.text_key || `ev.${r.type}`, params);
+  // Collapse each thread to its single most resolved row. The scan runs
+  // newest-first, so the first row of a thread is its LATEST state; a later
+  // (older) row only replaces it if it is strictly more resolved - which for
+  // a decided election never happens, and for a called-but-open one never
+  // needs to.
+  const byThread = new Map<string, typeof newsRows[number]>();
+  const unthreaded: typeof newsRows = [];
+  for (const r of newsRows) {
+    const k = threadKeyOf(r);
+    if (!k) { unthreaded.push(r); continue; }
+    const held = byThread.get(k);
+    if (!held) byThread.set(k, r);
+    else if (resolutionRank(r.type) > resolutionRank(held.type)) byThread.set(k, r);
+  }
+  const selected = [...unthreaded, ...byThread.values()].sort((a, b) => b.tick - a.tick);
+
+  // Route: village-wide acts and faceless events are world headlines for
+  // everybody; every other faced event is people news, behind the wall -
+  // it reaches the player only about somebody they actually know.
+  const peopleAll: DigestItem[] = [];
+  const headlinesAll: DigestItem[] = [];
+  const seenHeadline = new Set<string>();
+  for (const r of selected) {
+    const mine = r.actor_id === me.id || r.target_id === me.id;
+    if (mine) continue; // (a) already owns what touched you
+    const worldWide = VILLAGE_WIDE.has(r.type) || (!r.actor_id && !r.target_id);
+    if (worldWide) {
+      // One headline per thread - or per type for the un-threaded weather,
+      // so three WarNews in a fortnight stay one line, not three. The scan is
+      // newest-first, so the kept line of a family is the freshest.
+      const hk = threadKeyOf(r) ?? r.type;
+      if (seenHeadline.has(hk)) continue;
+      seenHeadline.add(hk);
+      headlinesAll.push({
+        kind: 'world',
+        id: r.id,
+        type: r.type,
+        day: dayOf(r.tick),
+        salience: r.salience,
+        moment: isMoment(r.type),
+        portrait: null,
+        text: renderText(locale, r.text_key || `ev.${r.type}`, pj<Record<string, unknown>>(r.text_params, {})),
+      });
+      continue;
     }
+    if ((!r.actor_id || !known.has(r.actor_id)) && (!r.target_id || !known.has(r.target_id))) continue;
+    // One line per person per kind of act, the freshest kept - the bailiff
+    // handing out relief grain sixty-nine times is one sentence, not a queue.
+    const pk = `${r.type}|${r.actor_id ?? ''}`;
+    if (seenHeadline.has(pk)) continue;
+    seenHeadline.add(pk);
+    const text = bondText(world, locale, r)
+      ?? renderText(locale, r.text_key || `ev.${r.type}`, pj<Record<string, unknown>>(r.text_params, {}));
     const whoId = r.actor_id && known.has(r.actor_id) ? r.actor_id : r.target_id;
-    return {
+    peopleAll.push({
       kind: 'people',
       id: r.id,
       type: r.type,
@@ -278,38 +334,14 @@ export function sinceDigest(world: World, me: Character, locale: Locale): {
       byId: r.actor_id,
       by: r.actor_id ? (world.character(r.actor_id)?.name ?? '') : '',
       text,
-    };
-  });
-
-  // --- (c) world headlines --------------------------------------------------
-  // One per type, the most recent: three WarNews in a fortnight is one
-  // headline, not three lines of log.
-  const seenType = new Set<string>();
-  const headlines: DigestItem[] = [];
-  const headlineRows = all<{
-    id: string; tick: number; type: string; text_key: string; text_params: string; salience: number;
-  }>(
-    db,
-    `SELECT id, tick, type, text_key, text_params, salience FROM events
-      WHERE tick >= ? AND visibility = 'public'
-      ORDER BY tick DESC, rowid DESC LIMIT 400`,
-    since,
-  );
-  for (const r of headlineRows) {
-    if (!WORLD_NEWS.has(r.type) || seenType.has(r.type)) continue;
-    seenType.add(r.type);
-    headlines.push({
-      kind: 'world',
-      id: r.id,
-      type: r.type,
-      day: dayOf(r.tick),
-      salience: r.salience,
-      moment: isMoment(r.type),
-      portrait: null,
-      text: renderText(locale, r.text_key || `ev.${r.type}`, pj<Record<string, unknown>>(r.text_params, {})),
     });
-    if (headlines.length >= CAP_WORLD) break;
   }
+  // Cap by WEIGHT, not by recency: a friend's death a fortnight ago must not
+  // be crowded out by ten fresh sacks of relief grain.
+  const loudestFirst = (a: DigestItem, b: DigestItem): number =>
+    b.salience - a.salience || b.day - a.day;
+  const people = peopleAll.sort(loudestFirst).slice(0, CAP_PEOPLE);
+  const headlines = headlinesAll.sort(loudestFirst).slice(0, CAP_WORLD);
 
   // --- rank and cap ---------------------------------------------------------
   // A digest of two hundred rows is a log. What was done TO you outranks news
@@ -523,7 +555,7 @@ export function comingUp(world: World, me: Character, locale: Locale): {
       params,
       atTick,
       day: atTick === null ? null : dayOf(atTick),
-      text: t(locale, key, params),
+      text: phrase(locale, key, params),
     });
   };
 
@@ -588,15 +620,80 @@ export function comingUp(world: World, me: Character, locale: Locale): {
   );
   if (conscript) push('coming.return', {}, conscript.returns_tick ?? null);
 
-  // --- work in progress where you stand -------------------------------------
+  // --- what is owed: your wages, your debts ---------------------------------
+  // Your own pay and your own signatures - the wall does not apply to your
+  // own ledger. Nothing here reads anybody else's purse.
+  const owedWages = all<{ employer_id: string; unpaid_days: number; wage: number }>(
+    db,
+    'SELECT employer_id, unpaid_days, wage FROM employment WHERE employee_id = ? AND until IS NULL AND unpaid_days > 0',
+    me.id,
+  );
+  for (const e of owedWages) {
+    const employer = world.character(e.employer_id);
+    push('coming.wagesOwed', {
+      employer: employer ? employer.name : '',
+      days: e.unpaid_days,
+      coin: Math.round(e.unpaid_days * e.wage * 10) / 10,
+    }, null);
+  }
+  const oweWages = all<{ employee_id: string; unpaid_days: number }>(
+    db,
+    'SELECT employee_id, unpaid_days FROM employment WHERE employer_id = ? AND until IS NULL AND unpaid_days > 0',
+    me.id,
+  );
+  for (const e of oweWages) {
+    const worker = world.character(e.employee_id);
+    push('coming.wagesYouOwe', { worker: worker ? worker.name : '', days: e.unpaid_days }, null);
+  }
+  const contracts = all<{ creditor_id: string; debtor_id: string; principal: number; due_tick: number }>(
+    db,
+    "SELECT creditor_id, debtor_id, principal, due_tick FROM contracts WHERE status = 'active' AND (creditor_id = ? OR debtor_id = ?)",
+    me.id, me.id,
+  );
+  for (const c of contracts) {
+    const otherId = c.debtor_id === me.id ? c.creditor_id : c.debtor_id;
+    const other = world.character(otherId);
+    push(
+      c.debtor_id === me.id ? 'coming.debtDue' : 'coming.owedToYou',
+      { name: other ? other.name : '', coin: Math.round(c.principal * 10) / 10 },
+      c.due_tick,
+    );
+  }
+
+  // --- what is open: the seat, and who takes it -----------------------------
+  // An election is called out loud in the square; when it closes is public.
+  try {
+    const elections = all<{ office: string; closes_tick: number }>(
+      db, 'SELECT office, closes_tick FROM elections WHERE decided = 0',
+    );
+    for (const el of elections) {
+      push('coming.election', { office: t(locale, `office.${el.office}`) }, el.closes_tick);
+    }
+  } catch { /* a young world has no elections table yet */ }
+
+  // --- what is suspected: your own mind, nobody else's ----------------------
+  const suspicion = one<{ suspect_id: string; w: number }>(
+    db,
+    `SELECT suspect_id, SUM(weight) AS w FROM suspicions WHERE holder_id = ?
+      GROUP BY suspect_id ORDER BY w DESC LIMIT 1`,
+    me.id,
+  );
+  if (suspicion && suspicion.w >= 0.5) {
+    const suspect = world.character(suspicion.suspect_id);
+    if (suspect) push('coming.suspicion', { name: suspect.name }, null);
+  }
+
+  // --- work in progress where your feet have stood --------------------------
+  // Open commissions at any place the player has discovered, not only the one
+  // they happen to stand in this hour - work waits longer than a phase does.
+  const knownPlaces = discoveredBy(world, me.id).places;
   const commissions = all<{
     id: string; place_id: string; target_level: number;
     labour_need: number; labour_done: number; wage: number;
   }>(
     db,
-    'SELECT id, place_id, target_level, labour_need, labour_done, wage FROM commissions WHERE place_id = ? AND closed_tick IS NULL',
-    me.placeId,
-  );
+    'SELECT id, place_id, target_level, labour_need, labour_done, wage FROM commissions WHERE closed_tick IS NULL',
+  ).filter((c) => knownPlaces.has(c.place_id)).slice(0, 4);
   for (const c of commissions) {
     const place = world.place(c.place_id);
     push(
@@ -609,6 +706,23 @@ export function comingUp(world: World, me: Character, locale: Locale): {
       null,
     );
   }
+
+  // --- the hunger, named ----------------------------------------------------
+  // A famine everybody can see - neighbours with nothing left, a granary that
+  // holds or does not - must be NAMED here, or the anticipation feed talks of
+  // spring while the village starves. Aggregates only: a count and the common
+  // store's stock, never the list of names (their hunger is their own).
+  try {
+    const starving = theStarving(db, tick).filter((s) => s.id !== me.id);
+    if (starving.length >= 2) {
+      let sacks = 0;
+      try {
+        const g = one<{ q: number }>(db, 'SELECT SUM(qty) AS q FROM granary_stores');
+        sacks = Math.max(0, Math.round(g?.q ?? 0));
+      } catch { /* no granary yet: bare it is */ }
+      push(sacks > 0 ? 'coming.famine' : 'coming.famineEmpty', { n: starving.length, sacks }, null);
+    }
+  } catch { /* a world without the survival module names no famine */ }
 
   // Soonest first; the undated states close the list.
   items.sort((a, b) => (a.atTick ?? Infinity) - (b.atTick ?? Infinity));

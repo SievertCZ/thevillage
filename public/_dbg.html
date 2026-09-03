@@ -1,5 +1,7 @@
 <!doctype html><meta charset="utf-8"><script>
-const t=new URLSearchParams(location.search).get('t');
-if(t){try{localStorage.setItem('world.token',t);}catch{}}
+const q=new URLSearchParams(location.search);
+if(q.get('t')){try{localStorage.setItem('world.token',q.get('t'));}catch{}}
+if(q.get('l')){try{localStorage.setItem('world.locale',q.get('l'));}catch{}}
+if(q.get('sheet')){try{sessionStorage.setItem('world.autosheet',q.get('sheet'));}catch{}}
 location.replace('/#map');
 </script>

@@ -370,32 +370,69 @@ th{text-align:left;font-size:10px;letter-spacing:.1em;text-transform:uppercase;c
 td{padding:6px 8px;border-bottom:1px solid var(--line2);color:var(--ink2)}
 
 /* ---------- map ---------- */
+/* A DARK HAND-DRAWN PLAT, NOT A DASHBOARD. The ground is washed, the country
+   is painted in soft patches, the roads bow and arrive at doors. Everything
+   below is gradients and strokes - no images, no canvas. */
 .mapwrap{position:relative;border:1px solid var(--line);border-radius:14px;background:var(--sunk);
-  overflow:hidden;box-shadow:var(--shadow);
-  background-image:radial-gradient(ellipse at 50% 45%,rgba(95,191,163,.05),transparent 70%)}
-.mapwrap svg{display:block;width:100%;height:auto;position:absolute;inset:0}
-.mapwrap .canvas{position:relative;width:100%;padding-top:66%}
-.mapnode{position:absolute;transform:translate(-50%,-50%);cursor:pointer;text-align:center;width:96px;z-index:2}
-.mapnode img{width:58px;height:58px;object-fit:cover;border-radius:10px;border:2px solid var(--line);
-  display:block;margin:0 auto 4px;background:var(--panel);transition:border-color .12s,transform .12s;
-  box-shadow:0 3px 10px rgba(0,0,0,.55)}
-.mapnode:hover img{border-color:var(--verd);transform:scale(1.06)}
-.mapnode.here img{border-color:var(--brass);box-shadow:0 0 0 3px rgba(199,163,84,.22)}
-.mapnode.sel img{border-color:var(--verd);box-shadow:0 0 0 3px rgba(95,191,163,.22)}
-.mapnode.far img{opacity:.82}
-.mapnode b{display:block;font-size:12px;font-weight:600;line-height:1.2;
-  text-shadow:0 1px 4px #000,0 0 10px #000,0 0 3px #000}
+  overflow:hidden;box-shadow:var(--shadow)}
+/* The vignette stays pinned to the frame while the village pans under it. */
+.mapwrap::before{content:'';position:absolute;inset:0;pointer-events:none;z-index:3;
+  box-shadow:inset 0 0 90px rgba(0,0,0,.5),inset 0 0 18px rgba(0,0,0,.4)}
+.mapwrap svg{display:block;width:100%;height:100%;position:absolute;inset:0}
+/* The ground itself travels with the village: a lamplit wash over the core,
+   colder earth at the rim, and the faintest cross-hatch so the dark reads as
+   paper rather than as void. */
+.mapwrap .canvas{position:relative;width:100%;padding-top:66%;background-color:var(--sunk);
+  background-image:
+    radial-gradient(ellipse 60% 55% at 46% 55%,rgba(95,191,163,.07),transparent 70%),
+    radial-gradient(ellipse 40% 45% at 30% 22%,rgba(199,163,84,.05),transparent 70%),
+    radial-gradient(ellipse 45% 45% at 82% 80%,rgba(46,84,72,.14),transparent 70%),
+    repeating-linear-gradient(63deg,rgba(223,231,227,.012) 0 1px,transparent 1px 6px),
+    repeating-linear-gradient(-27deg,rgba(0,0,0,.05) 0 1px,transparent 1px 8px)}
+.mapnode{position:absolute;transform:translate(-50%,-50%);cursor:pointer;text-align:center;width:92px;z-index:2}
+/* A framed miniature: dark mat, brass-less quiet frame, lifted on hover. */
+.mapnode img{width:54px;height:54px;object-fit:cover;border-radius:9px;border:2px solid #3D4A44;
+  display:block;margin:0 auto 4px;background:var(--panel);
+  transition:border-color .12s,transform .12s,box-shadow .12s;
+  box-shadow:0 0 0 3px rgba(10,15,13,.85),0 0 0 3.75px rgba(159,176,170,.16),0 5px 14px rgba(0,0,0,.65)}
+.mapnode:hover img{border-color:var(--verd);transform:translateY(-2px) scale(1.04)}
+.mapnode.here img{border-color:var(--brass)}
+/* You are here: a brass ring breathing around the miniature. */
+.mapnode.here::before{content:'';position:absolute;left:50%;top:27px;width:72px;height:72px;
+  transform:translate(-50%,-50%);border:1.5px solid rgba(199,163,84,.7);border-radius:14px;
+  pointer-events:none;animation:herepulse 2.8s ease-in-out infinite}
+@keyframes herepulse{0%,100%{opacity:.9;transform:translate(-50%,-50%) scale(1)}
+  50%{opacity:.25;transform:translate(-50%,-50%) scale(1.16)}}
+@media(prefers-reduced-motion:reduce){.mapnode.here::before{animation:none}}
+.mapnode.sel img{border-color:var(--verd);box-shadow:0 0 0 3px rgba(95,191,163,.22),0 5px 14px rgba(0,0,0,.65)}
+.mapnode.far img{opacity:.85}
+/* The name is a plate under the picture, not text floating on night. */
+.mapnode b{display:inline-block;font-size:11.5px;font-weight:600;line-height:1.25;max-width:100%;
+  background:rgba(10,15,13,.85);border:1px solid var(--line2);border-radius:6px;padding:1px 7px 2px}
 .mapnode i{font-style:normal;display:block;font-family:Archivo,sans-serif;font-size:10px;
-  color:var(--ink3);text-shadow:0 1px 3px #000}
+  color:var(--ink3);text-shadow:0 1px 3px #000;margin-top:1px}
 .mapnode.sel i,.mapnode.here i{color:var(--brass)}
 .mapnode .pips{display:flex;gap:2px;justify-content:center;margin-top:3px;min-height:16px}
 .mapnode .pips img{width:16px;height:16px;border-radius:50%;border:1px solid var(--line2);margin:0}
 .mapnode .pips span{font-family:Archivo,sans-serif;font-size:9.5px;color:var(--ink3);
   align-self:center;text-shadow:0 1px 2px #000}
+/* The country's own names, whispered in the ground. */
+.zonelabel{position:absolute;transform:translate(-50%,-50%);z-index:1;pointer-events:none;
+  font-family:Archivo,sans-serif;font-size:10px;letter-spacing:.34em;text-transform:uppercase;
+  color:rgba(159,176,170,.55);white-space:nowrap;text-shadow:0 1px 4px rgba(0,0,0,.8)}
 .regionchip{position:absolute;transform:translate(0,-50%);z-index:1;pointer-events:none;
   font-family:Archivo,sans-serif;font-size:10px;letter-spacing:.16em;text-transform:uppercase;
   color:var(--ink3);background:rgba(12,17,15,.75);border:1px solid var(--line);
   border-radius:20px;padding:3px 11px;white-space:nowrap}
+/* Small screens: the miniatures shrink and the names wait for the zoom. */
+@media(max-width:900px){
+  .mapnode{width:64px}
+  .mapnode img{width:40px;height:40px}
+  .mapnode.here::before{width:54px;height:54px;top:20px}
+  .mapnode .pips img{width:12px;height:12px}
+  #mapwrap:not(.zoomed) .mapnode b,#mapwrap:not(.zoomed) .mapnode i{display:none}
+  .mapnode.unknown .roadlabel{font-size:8.5px;padding:2px 6px;letter-spacing:.03em}
+}
 /* The map takes the whole width; clicking a place opens its sheet overlay
    (who is there + Vydat se tam). #mapdetail stays as a dormant anchor. */
 .maplayout{display:block}
@@ -514,6 +551,18 @@ body.playing[data-env] #atmo{display:block}
   -webkit-mask-image:linear-gradient(to bottom,#000 38%,transparent 96%);
           mask-image:linear-gradient(to bottom,#000 38%,transparent 96%)}
 body[data-env="square"] #atmo .art::before{background-image:url('/art/env_square.jpg')}
+body[data-env="cafe"] #atmo .art::before{background-image:url('/art/env_cafe.jpg')}
+body[data-env="library"] #atmo .art::before{background-image:url('/art/env_library.jpg')}
+body[data-env="park"] #atmo .art::before{background-image:url('/art/env_park.jpg')}
+body[data-env="granary"] #atmo .art::before{background-image:url('/art/env_granary.jpg')}
+body[data-env="farm"] #atmo .art::before{background-image:url('/art/env_farm.jpg')}
+body[data-env="forest"] #atmo .art::before{background-image:url('/art/env_forest.jpg')}
+body[data-env="quarry"] #atmo .art::before{background-image:url('/art/env_quarry.jpg')}
+body[data-env="pasture"] #atmo .art::before{background-image:url('/art/env_pasture.jpg')}
+body[data-env="retreat"] #atmo .art::before{background-image:url('/art/env_retreat.jpg')}
+body[data-env="manor"] #atmo .art::before{background-image:url('/art/env_manor.jpg')}
+body[data-env="brothel"] #atmo .art::before{background-image:url('/art/env_brothel.jpg')}
+body[data-env="house"] #atmo .art::before{background-image:url('/art/env_house.jpg')}
 body[data-env="bakery"] #atmo .art::before{background-image:url('/art/env_bakery.jpg')}
 body[data-env="well"] #atmo .art::before{background-image:url('/art/env_well.jpg')}
 body[data-env="church"] #atmo .art::before{background-image:url('/art/env_church.jpg')}
@@ -726,6 +775,46 @@ body.t-brooding .mapwrap::after{background:linear-gradient(180deg,rgba(58,46,16,
 #bootveil .candle{transform:scale(1.7);margin-bottom:8px}
 
 /* ==========================================================================
+   THE ARRIVAL — six painted plates, once, on the way in.
+   The captions are painted INTO the pictures, so nothing may crop them:
+   `contain` letterboxes the plate and a blurred copy of the same plate fills
+   the bars behind it, which reads as depth rather than as a black frame.
+   ========================================================================== */
+#introveil{position:fixed;inset:0;z-index:96;background:#07090b;
+  opacity:1;transition:opacity 1.1s ease}
+#introveil.out{opacity:0;pointer-events:none}
+#introveil .plate{position:absolute;inset:0;opacity:0;
+  transition:opacity 1.4s ease;background-position:center;background-repeat:no-repeat}
+#introveil .plate.on{opacity:1}
+/* The blurred under-layer: same image, scaled past the edges so the blur has
+   nothing transparent to smear. */
+#introveil .plate .haze{position:absolute;inset:-6%;background-size:cover;
+  background-position:center;filter:blur(38px) brightness(.45) saturate(.7)}
+#introveil .plate .pic{position:absolute;inset:0;background-size:contain;
+  background-position:center;background-repeat:no-repeat}
+#introveil .bar{position:absolute;left:0;right:0;bottom:0;height:96px;
+  display:flex;align-items:center;justify-content:center;gap:10px;
+  background:linear-gradient(to top,rgba(7,9,11,.85),transparent)}
+#introveil .dot{width:26px;height:2px;border-radius:2px;background:rgba(255,255,255,.22);
+  transition:background .4s ease}
+#introveil .dot.on{background:rgba(240,214,150,.85)}
+#introveil .skip{position:absolute;right:18px;bottom:26px;border:0;cursor:pointer;
+  background:transparent;color:rgba(255,255,255,.42);font:inherit;font-size:13px;
+  letter-spacing:.06em;padding:8px 10px;transition:color .3s ease}
+#introveil .skip:hover{color:rgba(255,255,255,.85)}
+#introveil .hint{position:absolute;left:0;right:0;bottom:26px;text-align:center;
+  color:rgba(255,255,255,.28);font-size:12px;letter-spacing:.08em;
+  animation:introHint 4s ease-in-out infinite}
+@keyframes introHint{0%,100%{opacity:.25}50%{opacity:.6}}
+@media(max-width:620px){#introveil .bar{height:74px}#introveil .hint{display:none}}
+/* A player who asked for less motion gets the plates without the long dissolve
+   and without the pulsing hint - they still get every picture. */
+@media(prefers-reduced-motion:reduce){
+  #introveil,#introveil .plate{transition-duration:.2s}
+  #introveil .hint{animation:none}
+}
+
+/* ==========================================================================
    THE LANDING — the door into the village.
    Full-bleed art from the world itself, a slow pan, the one line that says
    what this is, three true moments, and the same working forms underneath.
@@ -868,13 +957,18 @@ a.cta:active{transform:translateY(0)}
 .placechip{font:inherit;font-size:inherit;background:none;border:none;padding:0;cursor:pointer;
   color:var(--verd);border-bottom:1px dotted var(--verd-d)}
 .placechip:hover{border-bottom-style:solid}
-/* Undiscovered places: a road label, not a picture. Earned, not handed. */
-.mapnode.unknown{width:auto}
+/* Undiscovered places: a signpost at the end of the road, not a picture.
+   Earned, not handed. It leans the way the road runs. */
+.mapnode.unknown{width:auto;--tilt:0deg;transform:translate(-50%,-50%) rotate(var(--tilt))}
 .mapnode.unknown .roadlabel{display:inline-block;font-family:Archivo,sans-serif;font-size:10.5px;
-  letter-spacing:.06em;color:var(--ink3);background:rgba(10,15,13,.8);border:1px dashed var(--line);
-  border-radius:14px;padding:3px 10px;white-space:nowrap}
+  letter-spacing:.06em;color:var(--ink3);background:rgba(10,15,13,.88);border:1px dashed var(--line);
+  border-radius:14px;padding:3px 10px;white-space:nowrap;box-shadow:0 2px 8px rgba(0,0,0,.5)}
 .mapnode.unknown:hover .roadlabel{color:var(--verd);border-color:var(--verd-d)}
 .buildtag{position:fixed;bottom:8px;right:12px;font:10px Archivo,sans-serif;color:#4a554f;z-index:99}
+/* The scene overlay: the picture large, the prose set like a page. */
+.scenesheet .panel{max-width:620px}
+.scenesheet .sceneart{width:100%;max-height:62vh;object-fit:cover;border-radius:12px;margin-bottom:14px}
+.scenesheet .scenetext{font-size:16px;line-height:1.75;font-family:Georgia,serif;color:var(--ink)}
 </style>
 </head>
 <body>
@@ -1458,7 +1552,57 @@ document.addEventListener('pointerdown', (e) => {
   if (e.target.closest('#charPop, #tabLife')) return;
   pop.classList.add('hidden');
 });
-$('tabObs').onclick = () => { show('obs'); loadChronicle(); };
+$('tabObs').onclick = () => openKnown();
+// A goal is a door, not a line: click opens HOW to move it and WHY it matters.
+document.addEventListener('click', (e) => {
+  const row = e.target.closest('.goalrow');
+  if (!row || !GOALS) return;
+  const g = (GOALS.goals || []).find((x) => x.id === row.dataset.goal);
+  if (!g) return;
+  const old3 = document.querySelector('.sheet.goalsheet'); if (old3) old3.remove();
+  const el = document.createElement('div');
+  el.className = 'sheet goalsheet';
+  el.innerHTML = `<div class="panel">
+    <button class="close ghost" id="goClose">✕</button>
+    <h2 style="margin:0 0 6px">${esc(g.text)}</h2>
+    <div class="arcbar" style="margin-bottom:12px"><i style="width:${Math.max(2, Math.round((g.progress || 0) * 100))}%"></i></div>
+    ${g.done ? `<p style="color:var(--verd)">${esc(g.doneText || '')}</p>` : ''}
+    <h3 class="sec">${esc(U('goalHow', 'Jak na to'))}</h3>
+    <p style="margin:4px 0 12px;line-height:1.6">${esc(g.how || '')}</p>
+    <h3 class="sec">${esc(U('goalWhy', 'Co ti to dá'))}</h3>
+    <p style="margin:4px 0 0;line-height:1.6">${esc(g.why || '')}</p>
+  </div>`;
+  el.onclick = (ev) => { if (ev.target === el) el.remove(); };
+  document.body.appendChild(el);
+  $('goClose').onclick = () => el.remove();
+});
+
+/* The player's own gazetteer: places walked, people met. Clicks open the
+   place sheet / the person - the same doors as everywhere else. */
+async function openKnown() {
+  const d = await api('/known');
+  if (d.error) return;
+  const old2 = document.querySelector('.sheet.knownsheet'); if (old2) old2.remove();
+  const el = document.createElement('div');
+  el.className = 'sheet knownsheet';
+  el.innerHTML = `<div class="panel">
+    <button class="close ghost" id="knClose">✕</button>
+    <h2 style="margin:0 0 12px">${esc(d.title)}</h2>
+    <h3 class="sec">${esc(d.placesHead)} · ${d.places.length}</h3>
+    <div class="known">${d.places.map((p) => `
+      <button class="k" data-pl="${esc(p.id)}"><img src="${esc(p.art)}" alt="">
+        <div><b>${esc(p.name)}</b><i>${esc(p.kindText)}${p.here ? ' · ' + p.here : ''}</i></div></button>`).join('')}</div>
+    <h3 class="sec" style="margin-top:14px">${esc(d.peopleHead)} · ${d.people.length}</h3>
+    <div class="known">${d.people.map((c) => `
+      <button class="k" data-who="${esc(c.id)}"><img src="${esc(c.portrait)}" alt="">
+        <div><b>${esc(c.name)}</b><i>${esc(c.impression || '')}</i></div></button>`).join('')}</div>
+  </div>`;
+  el.onclick = (e) => { if (e.target === el) el.remove(); };
+  document.body.appendChild(el);
+  $('knClose').onclick = () => el.remove();
+  for (const b of el.querySelectorAll('[data-pl]')) b.onclick = () => { el.remove(); openPlaceSheet(b.dataset.pl); };
+  for (const b of el.querySelectorAll('[data-who]')) b.onclick = () => { el.remove(); openWho(b.dataset.who); };
+}
 $('tabKron').onclick = () => openKronika();
 // One button, two tongues: it always shows the language you would SWITCH to
 // (reads ENG while playing Czech; click, and it offers CZ back).
@@ -1466,8 +1610,9 @@ function paintLangToggle() {
   const b = $('locale');
   if (b) b.textContent = LOCALE === 'cs' ? 'ENG' : 'CZ';
 }
-$('locale').onclick = () => {
-  LOCALE = LOCALE === 'cs' ? 'en' : 'cs';
+function setLocale(l) {
+  if (l === LOCALE) return;
+  LOCALE = l;
   localStorage.setItem('world.locale', LOCALE); LAST_TICK = -1; NEWS_TICK = -1;
   paintLangToggle();
   if (!$('entry').classList.contains('hidden')) paintEntry();
@@ -1477,7 +1622,8 @@ $('locale').onclick = () => {
   if (!$('obs').classList.contains('hidden')) loadChronicle();
   if (!$('life').classList.contains('hidden')) loadLife();
   if (!$('map').classList.contains('hidden')) loadMap();
-};
+}
+$('locale').onclick = () => setLocale(LOCALE === 'cs' ? 'en' : 'cs');
 paintLangToggle();
 
 // ---------- the landing, in the player's language ----------
@@ -1496,11 +1642,9 @@ function paintEntry() {
   }
 }
 for (const b of document.querySelectorAll('#entry [data-lang]')) {
-  b.onclick = () => {
-    if ($('locale').value === b.dataset.lang) return;
-    $('locale').value = b.dataset.lang;
-    $('locale').onchange();
-  };
+  // The landing buttons used to poke the old <select>'s .value/.onchange -
+  // which the toggle button no longer has. One shared setLocale() for both.
+  b.onclick = () => setLocale(b.dataset.lang);
 }
 
 // ---------- account ----------
@@ -1587,12 +1731,22 @@ async function showCreate() {
   // a body (see docs/ui-api-requests.md); saying only what is true is still
   // better than saying nothing.
   const was = localStorage.getItem('world.lastChar');
+  const lastWorld = localStorage.getItem('world.lastWorld');
+  // A DEATH AND A RESEED ARE NOT THE SAME LOSS. If the world this character
+  // lived in is gone, the chronicle that "remembers everything they did" went
+  // with it, and saying otherwise is a straight untruth to somebody who has
+  // just lost a character. Different world: no epitaph at all - there is
+  // nobody to mourn here, because here never happened.
+  const sameWorld = !lastWorld || !WORLD_EPOCH || lastWorld === String(WORLD_EPOCH);
   if (was) {
     localStorage.removeItem('world.lastChar');
+    localStorage.removeItem('world.lastWorld');
     localStorage.removeItem('world.travel');
-    $('epitaph').innerHTML = `<div class="deathnote" style="margin:0 0 18px">
-      <b>${esc(F('noLongerInWorld', null, { name: was }))}</b><br>
-      ${esc(F('worldWontSayHow', null, { name: was }))}</div>`;
+    if (sameWorld) {
+      $('epitaph').innerHTML = `<div class="deathnote" style="margin:0 0 18px">
+        <b>${esc(F('noLongerInWorld', null, { name: was }))}</b><br>
+        ${esc(F('worldWontSayHow', null, { name: was }))}</div>`;
+    }
   }
   await loadNatures();
 }
@@ -1631,8 +1785,13 @@ $('cGo').onclick = async () => {
   // prologue - the world already reacted (a guide walked up, maybe bread
   // changed hands). Show it one breath at a time, then dissolve into the
   // ordinary screen. No modal chrome, no tutorial: the first chapter.
-  if (Array.isArray(r.prologue) && r.prologue.length) showPrologue(r.prologue, () => { show('play'); refresh(); });
-  else { show('play'); refresh(); }
+  // The plates set the age; the prologue sets your own part in it. In that
+  // order, and only here - this is the one moment a character is new.
+  const intoWorld = () => {
+    if (Array.isArray(r.prologue) && r.prologue.length) showPrologue(r.prologue, () => { show('play'); refresh(); });
+    else { show('play'); refresh(); }
+  };
+  showIntro(intoWorld);
 };
 
 /* The arrival, told in short breaths over a dark ground. Click (or Enter)
@@ -1662,6 +1821,104 @@ function showPrologue(blocks, done) {
   el.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') step(); };
   el.tabIndex = -1; el.focus();
   paint();
+}
+
+/* THE ARRIVAL, IN PICTURES — the era, before the prologue tells you your own
+   part in it. Six plates, dissolving; the captions are painted into them, so
+   this code carries no text of its own beyond a skip.
+ *
+ * The plates are two megabytes each and the first must be on screen before the
+ * player is left staring at black, so plate one is awaited and the rest are
+ * fetched behind it. A plate that never loads is skipped rather than held for:
+ * a missing picture must not be able to lock somebody out of the game.
+ */
+const INTRO_HOLD_MS = 7000;
+
+async function showIntro(done) {
+  // The server counts the plates; see the note on the manifest in server.ts.
+  let INTRO_PLATES = 0;
+  try {
+    const r = await fetch('/intro/manifest.json');
+    INTRO_PLATES = (await r.json()).plates | 0;
+  } catch { INTRO_PLATES = 0; }
+  if (INTRO_PLATES < 1) { done(); return; }      // no plates, no ceremony
+
+  const veil = document.createElement('div');
+  veil.id = 'introveil';
+  veil.innerHTML =
+    `${Array.from({ length: INTRO_PLATES }, (_, i) =>
+      `<div class="plate" data-i="${i}"><div class="haze"></div><div class="pic"></div></div>`).join('')}
+     <div class="bar">${Array.from({ length: INTRO_PLATES }, (_, i) =>
+      `<span class="dot" data-i="${i}"></span>`).join('')}</div>
+     <div class="hint">${esc(U('introHint'))}</div>
+     <button class="skip" type="button">${esc(U('introSkip'))}</button>`;
+  document.body.appendChild(veil);
+
+  const plates = [...veil.querySelectorAll('.plate')];
+  const dots = [...veil.querySelectorAll('.dot')];
+  const src = (n) => `/intro/${n + 1}.png`;
+  const load = (n) => new Promise((ok) => {
+    const img = new Image();
+    img.onload = () => ok(true);
+    img.onerror = () => ok(false);
+    img.src = src(n);
+  });
+
+  let at = -1, timer = 0, over = false;
+  // `null` is "not settled yet" and is NOT the same as `false`. Filling this
+  // with `false` would have made every plate that had not finished downloading
+  // look like a plate that had failed, and the whole sequence would skip
+  // itself on any connection slower than the local disk.
+  const ready = new Array(INTRO_PLATES).fill(null);
+
+  function finish() {
+    if (over) return;
+    over = true;
+    clearTimeout(timer);
+    document.removeEventListener('keydown', key);
+    veil.classList.add('out');
+    // Long enough for the fade, then gone - and `done` runs either way, so a
+    // stalled transition cannot strand the player on a black screen.
+    setTimeout(() => { veil.remove(); done(); }, 1150);
+  }
+
+  function go(n) {
+    if (over) return;
+    clearTimeout(timer);
+    while (n < INTRO_PLATES && ready[n] === false) n += 1;   // skip only what failed
+    if (n >= INTRO_PLATES) { finish(); return; }
+    if (at >= 0) plates[at].classList.remove('on');
+    at = n;
+    plates[at].classList.add('on');
+    dots.forEach((d, i) => d.classList.toggle('on', i <= at));
+    timer = setTimeout(() => go(at + 1), INTRO_HOLD_MS);
+  }
+
+  const next = () => go(at + 1);
+  veil.onclick = (e) => { if (!e.target.classList.contains('skip')) next(); };
+  veil.querySelector('.skip').onclick = finish;
+  const key = (e) => {
+    if (over) return;
+    if (e.key === 'Escape') { finish(); return; }
+    if (e.key === ' ' || e.key === 'Enter' || e.key === 'ArrowRight') { e.preventDefault(); next(); }
+  };
+  document.addEventListener('keydown', key);
+  const stop = () => document.removeEventListener('keydown', key);
+  const after = done;
+  done = () => { stop(); after(); };
+
+  (async () => {
+    ready[0] = await load(0);
+    if (!ready[0]) { finish(); return; }        // no pictures at all: straight in
+    for (const p of plates) {
+      const n = Number(p.dataset.i);
+      p.querySelector('.haze').style.backgroundImage = `url("${src(n)}")`;
+      p.querySelector('.pic').style.backgroundImage = `url("${src(n)}")`;
+    }
+    go(0);
+    // The rest arrive while the first is being looked at.
+    for (let n = 1; n < INTRO_PLATES; n += 1) ready[n] = await load(n);
+  })();
 }
 
 /**
@@ -1694,9 +1951,11 @@ const pricedHere = (placeId) => {
   return n ? n.sells : [];
 };
 
+let FOUND_KINDS = [];
 async function loadGrammar() {
   const g = await api('/grammar');
   if (g && g.actions) GRAMMAR = Object.fromEntries(g.actions.map((a) => [a.type, a]));
+  if (g && g.foundKinds) FOUND_KINDS = g.foundKinds;
 }
 
 // ===========================================================================
@@ -1705,7 +1964,17 @@ async function loadGrammar() {
 async function refresh() {
   if (!TOKEN) { candleOut(); show('entry'); return; }
   const [o, p] = await Promise.all([api('/observe'), api('/profile')]);
-  if (o.error) { OBS = null; $('hud').classList.add('hidden'); candleOut(); show('entry'); showCreate(); return; }
+  if (o.error) {
+    OBS = null; $('hud').classList.add('hidden'); candleOut();
+    // A server hiccup used to dump a LOGGED-IN player onto the landing with
+    // the character-creation card open. Creation belongs only to somebody who
+    // is signed in and genuinely has no body - everybody else just sees the
+    // door (and their session survives the hiccup).
+    const who = await api('/me');
+    show('entry');
+    if (who && !who.error && !who.characterId) showCreate();
+    return;
+  }
   $('epitaph').innerHTML = '';
   // A phase has passed since the last look, so whatever you did last time has
   // been answered and read. Keeping it on screen for another world-hour turns a
@@ -1716,7 +1985,12 @@ async function refresh() {
   // answering for them entirely (401 on observe, profile and who alike), so
   // without this the player is dropped into character creation with no word
   // that anybody died - which reads as a bug rather than as a death.
-  if (ME && ME.nick) localStorage.setItem('world.lastChar', ME.nick);
+  // Stamped with WHICH world they lived in, so a reseed can be told from a
+  // death - see the note beside `worldEpoch` in server.ts.
+  if (ME && ME.nick) {
+    localStorage.setItem('world.lastChar', ME.nick);
+    if (WORLD_EPOCH) localStorage.setItem('world.lastWorld', String(WORLD_EPOCH));
+  }
   NEXT_MS = o.nextPhaseInMs || 0; LAST_TICK = o.tick;
   UI = o.ui || {};
   // What piled up while the player was gone - read BEFORE paintStreams marks
@@ -1734,7 +2008,7 @@ async function refresh() {
   $('tabMap').textContent = U('map', 'Map');
   $('tabLife').title = U('profile', 'Your life');
   $('signOut').title = U('signOut', 'Sign out');
-  $('tabObs').textContent = U('chronicle', 'Chronicle');
+  $('tabObs').textContent = U('knownTab', 'Co znáš');
   $('tabKron').textContent = U('weekChronicle', 'Kronika obce');
   if (o.characterId) $('navFace').src = (ME && ME.portrait) || `/api/portrait/${o.characterId}.svg?size=68`;
   $('hdrActs').textContent = U('whatYouDo', 'What you do');
@@ -1788,6 +2062,11 @@ async function refresh() {
   fetchGoals(o).then((changed) => {
     if (changed && !$('play').classList.contains('hidden')) paintStreams();
   });
+  // The server's anticipation feed, same cadence: what is owed, suspected,
+  // awaited and open, woven into the "what is coming" rail card.
+  fetchComing(o).then((changed) => {
+    if (changed && !$('play').classList.contains('hidden')) paintStreams();
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -1826,8 +2105,11 @@ function paintHud() {
     ${row('coin', coin, coin <= 0 ? 'danger' : coin < 5 ? 'warn' : '')}
     ${row('standingShort', standing + ' %', '')}
     ${carried ? `<div class="own"><span>${esc(U('youCarry', 'Majetek'))}</span>${carried}</div>` : ''}
+    <button class="ghost" id="charPopKnown">${esc(U('knownTab', 'Co znáš'))} →</button>
     <button class="ghost" id="charPopOpen">${esc(U('openCharacter', 'Otevřít postavu →'))}</button>
     ${MY_ROLE === 'admin' ? `<button class="ghost" id="charPopAdmin">${esc(U('openAdmin', 'Otevřít administraci →'))}</button>` : ''}`;
+  const kn = $('charPopKnown');
+  if (kn) kn.onclick = () => { $('charPop').classList.add('hidden'); openKnown(); };
   const go = $('charPopOpen');
   if (go) go.onclick = () => { $('charPop').classList.add('hidden'); show('life'); loadLife(); };
   const adm = $('charPopAdmin');
@@ -1843,9 +2125,16 @@ function busyLine(o) {
   const until = o.self.busyUntilTick;
   const left = Math.max(0, until - o.tick);
   const trip = travelMemory();
+  const deed = o.self.busyWith || '';
+  const deedKey = deed === 'rest' ? 'busyResting'
+    : deed === 'work' ? 'busyWorking'
+    : deed === 'army' ? 'busyArmy'
+    : deed && deed.startsWith('travel:') ? '' : deed ? 'busyDoing' : '';
   const short = trip && trip.until >= until
     ? F('onTheRoadTo', null, { place: trip.name })
-    : F('busyUntil', null, { when: whenAt(until) });
+    : deedKey
+      ? `${U(deedKey, 'Jsi zaneprázdněn(a)')} — ${F('busyUntil', null, { when: whenAt(until) })}`
+      : F('busyUntil', null, { when: whenAt(until) });
   return {
     short,
     left,
@@ -1928,8 +2217,14 @@ function paintBusy() {
         : b.leftText)}</div>
       ${span ? `<div class="track"><i style="width:${Math.round((done / span) * 100)}%"></i></div>` : ''}
       <div class="sub" style="margin-top:7px">${esc(b.trip ? U('cannotActNow') : U('cannotActBusy'))}</div>
+      ${o.self.busyWith === 'rest' && b.left > 0 ? `
+        <div class="row" style="margin-top:9px">
+          <button class="on" id="hastenBtn">${esc(U('hastenBtn', 'Připlatit a vstát hned'))} · ${b.left * 2} ${esc(U('coinShort', 'mincí'))}</button>
+        </div>` : ''}
     </div>
   </div>`;
+  const hb = $('hastenBtn');
+  if (hb) hb.onclick = () => act('hasten', {});
 }
 
 function paintFolk() {
@@ -2104,7 +2399,12 @@ function paintActs() {
   const gated = closedActions(o);
   const open = (o.availableText || []).map((a) => ({
     type: a.type, label: verbLabel(a.type, a.label), hint: a.hint || '', params: a.params || [],
-    duration: durationOf(a), closed: busy ? busyWhy : (gated.gates[a.type] || null),
+    // The SERVER's reason wins over our mirror of the rules. It knows things
+    // the mirror cannot: that a kiss is two phases away rather than refused,
+    // which is the difference between a courtship going well and one that
+    // looks stalled. Ours stays as the fallback for everything else.
+    duration: durationOf(a),
+    closed: busy ? busyWhy : (a.blockedReason || gated.gates[a.type] || null),
   }));
   // A verb that is closed to you still belongs on the page, named and priced,
   // with the reason standing where its price would be. Vanishing teaches nothing.
@@ -2404,7 +2704,7 @@ function paintStreams() {
 
   // The rail: two always-open blocks (what is coming + who you are becoming),
   // then one closed fold each for goals, people and property.
-  $('inforail').innerHTML = comingCard() + arcCard() + goalsCard() + peopleCard() + assetsCard();
+  $('inforail').innerHTML = comingCard() + arcCard() + newsCard() + goalsCard() + peopleCard() + assetsCard();
   for (const d of $('inforail').querySelectorAll('details[data-dk]')) {
     d.addEventListener('toggle', () => drawerSave(d.dataset.dk, d.open));
   }
@@ -2560,6 +2860,19 @@ function form(type, o, target, host) {
             `<option value="${esc(p.id)}"${p.id === pre ? ' selected' : ''}>${esc(p.name)}</option>`).join('')}</select>`
         : nothing(`<span class="hint mute">${esc(U('nobodyToActOn'))}</span>`);
     }
+    if (n === 'kind' && type === 'found') {
+      // Nobody founds "just something": the choice is the validated building
+      // types, by their village names.
+      return FOUND_KINDS.length
+        ? `<select name="${n}">${FOUND_KINDS.map((k) =>
+            `<option value="${esc(k.id)}">${esc(k.name)}</option>`).join('')}</select>`
+        : nothing(`<span class="hint mute">${esc(U('noKinds', 'nejdřív musí existovat druhy staveb'))}</span>`);
+    }
+    if (n === 'phases' && type === 'found') {
+      const OPT = [[1, U('phasesNext', 'hned za humny (1 krok)')], [2, U('phasesNear', 'blízké okolí (2 kroky)')],
+        [3, U('phasesFar', 'dál v kraji (3 kroky)')], [4, U('phasesEdge', 'na samém kraji (4 kroky)')]];
+      return `<select name="${n}">${OPT.map(([v, l]) => `<option value="${v}">${esc(l)}</option>`).join('')}</select>`;
+    }
     if (['qty', 'coin', 'days', 'price', 'wage', 'rate'].includes(n)) {
       return `<input name="${n}" type="number" value="1" min="0" style="width:88px">`;
     }
@@ -2614,6 +2927,14 @@ async function act(type, params) {
   if (r.ok) {
     toast(r.spoken ? '“' + r.spoken.say + '”' : (r.text || ''), r.text && r.spoken ? r.text : null, 'ok');
     if (r.answered) toast(r.answered.text, null, 'bad');
+    // The other one's in-breath reply (reaction) was computed and then shown
+    // nowhere but a box nobody watches - Jan asked about Noir and saw a
+    // flash. Their words now land as a toast like any answer.
+    if (r.reaction) toast(r.reaction, null, 'loud');
+    // A SCENE IS NOT A TOAST. When the world answers with one (the private
+    // hour upstairs), it gets the screen: the picture, the prose, and a way
+    // to close it - and nothing else moves underneath.
+    if (r.scene && (r.scene.text || r.scene.art)) showScene(r.scene);
   } else {
     toast(refusal(r), null, 'bad');
   }
@@ -2874,6 +3195,8 @@ function applyZoom() {
   MZ.x = Math.min(maxX, Math.max(minX, MZ.x));
   MZ.y = Math.min(maxY, Math.max(minY, MZ.y));
   l.style.transform = `translate(${MZ.x}px, ${MZ.y}px) scale(${MZ.k})`;
+  // Small screens hide the name plates until the map is actually leaned into.
+  w.classList.toggle('zoomed', MZ.k > 1);
 }
 function zoomBy(f, cx, cy) {
   const w = $('mapwrap');
@@ -2922,25 +3245,117 @@ async function loadMap() {
   const at = m.you ? m.you.at : null;
   const byId = Object.fromEntries(m.nodes.map((n) => [n.id, n]));
 
-  const regionShapes = m.regions.filter((r) => r.bounds).map((r) => `
-    <rect x="${r.bounds.x}" y="${r.bounds.y}" width="${r.bounds.w}" height="${r.bounds.h}"
-      rx="5" fill="rgba(95,191,163,.04)" stroke="rgba(95,191,163,.18)" stroke-width="0.35"
-      stroke-dasharray="1.4 1.6"/>`).join('');
-  const regionChips = m.regions.filter((r) => r.bounds).map((r) => `
-    <div class="regionchip" style="left:${Math.max(1, r.bounds.x)}%;top:${Math.max(3, r.bounds.y - 1)}%">${esc(r.label)}</div>`).join('');
+  // THE GROUND IS DRAWN IN SCREEN SPACE. The 100x100 canvas is painted into
+  // a 3:2 frame, so a vertical unit is worth ~0.66 of a horizontal one; every
+  // curve, hull and distance below is computed squashed and printed back.
+  const YS = 0.66;
+  const vy = (y) => y * YS, uy = (y) => y / YS;
 
-  const roads = m.roads.map((r) => {
+  // The country under the roads: an organic patch grown around each zone's
+  // places - convex hull, padded outward, corners melted into quadratics.
+  const blobFor = (z) => {
+    let pts = z.points.map((p) => [p.x, vy(p.y)]);
+    if (pts.length === 1) {
+      const [x, y] = pts[0];
+      pts = [[x - 6, y - 4], [x + 6, y - 4], [x + 6, y + 4], [x - 6, y + 4]];
+    } else if (pts.length === 2) {
+      const [a, b] = pts, nx = -(b[1] - a[1]), ny = b[0] - a[0];
+      const L = Math.hypot(nx, ny) || 1;
+      pts = [a, [((a[0] + b[0]) / 2) + nx / L * 4, ((a[1] + b[1]) / 2) + ny / L * 4],
+        b, [((a[0] + b[0]) / 2) - nx / L * 4, ((a[1] + b[1]) / 2) - ny / L * 4]];
+    }
+    // Gift-wrap hull; the sets are tiny.
+    let h = [...pts].sort((p, q) => p[0] - q[0] || p[1] - q[1]);
+    const cross = (o, a, b) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+    const lo = [], hi = [];
+    for (const p of h) { while (lo.length > 1 && cross(lo[lo.length - 2], lo[lo.length - 1], p) <= 0) lo.pop(); lo.push(p); }
+    for (const p of [...h].reverse()) { while (hi.length > 1 && cross(hi[hi.length - 2], hi[hi.length - 1], p) <= 0) hi.pop(); hi.push(p); }
+    h = lo.slice(0, -1).concat(hi.slice(0, -1));
+    const cx = h.reduce((s, p) => s + p[0], 0) / h.length;
+    const cy = h.reduce((s, p) => s + p[1], 0) / h.length;
+    const out = h.map(([x, y]) => {
+      const dx = x - cx, dy = y - cy, d = Math.hypot(dx, dy) || 1, pad = 6;
+      return [x + dx / d * pad, y + dy / d * pad];
+    });
+    const mid = (a, b) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+    const f = ([x, y]) => `${(+x).toFixed(1)} ${uy(y).toFixed(1)}`;
+    let d = `M ${f(mid(out[0], out[1]))}`;
+    for (let i = 1; i <= out.length; i += 1) {
+      const v = out[i % out.length];
+      d += ` Q ${f(v)} ${f(mid(v, out[(i + 1) % out.length]))}`;
+    }
+    // The core's name sits under the village (its roofline is busy); the
+    // outlying zones carry theirs on top.
+    const label = z.id === 'core'
+      ? [cx, Math.max(...out.map((p) => p[1])) + 2]
+      : [cx, Math.min(...out.map((p) => p[1])) - 2.2];
+    return { d: d + ' Z', top: label };
+  };
+  const ZONE_TINT = {
+    core: ['rgba(223,231,227,.03)', 'rgba(159,176,170,.14)'],
+    fields: ['rgba(199,163,84,.05)', 'rgba(199,163,84,.13)'],
+    woods: ['rgba(95,191,163,.05)', 'rgba(95,191,163,.13)'],
+    town: ['rgba(199,163,84,.04)', 'rgba(199,163,84,.22)'],
+  };
+  const blobs = (m.zones || []).map((z) => ({ z, b: blobFor(z) }));
+  const zoneShapes = blobs.map(({ z, b }) => {
+    const [fill, stroke] = ZONE_TINT[z.id] || ZONE_TINT.core;
+    return `<path d="${b.d}" fill="${fill}" stroke="${stroke}" stroke-width="1.2"
+      vector-effect="non-scaling-stroke" ${z.id === 'town' ? 'stroke-dasharray="5 4"' : ''}/>`;
+  }).join('');
+  const zoneLabels = blobs.map(({ z, b }) => `
+    <div class="zonelabel" style="left:${Math.min(92, Math.max(8, b.top[0]))}%;top:${Math.min(96, Math.max(3, uy(b.top[1])))}%">${esc(z.label)}</div>`).join('');
+
+  // Roads: gently bowed quadratics, drawn twice - a dark casing first so the
+  // lighter lane reads as laid ON the ground - and wide where they matter.
+  // The bow comes signed from the server, which knows to lean away from
+  // whoever stands nearest the middle of the road.
+  const roadCurve = (r, a, b) => {
+    const mx = (a.x + b.x) / 2, my = vy(a.y + b.y) / 2;
+    const dx = b.x - a.x, dy = vy(b.y - a.y), L = Math.hypot(dx, dy) || 1;
+    const bend = r.bend == null ? 1.2 : r.bend;
+    const cx = mx - dy / L * bend, cy = my + dx / L * bend;
+    return `M ${a.x} ${a.y} Q ${cx.toFixed(1)} ${uy(cy).toFixed(1)} ${b.x} ${b.y}`;
+  };
+  let roadCasing = '', roadLanes = '';
+  const roadOf = {};
+  for (const r of m.roads) {
     const a = byId[r.from], b = byId[r.to];
-    if (!a || !b) return '';
-    return `<line x1="${a.x}" y1="${a.y}" x2="${b.x}" y2="${b.y}"
-      stroke="${r.crosses ? 'rgba(199,163,84,.5)' : 'rgba(159,176,170,.22)'}"
-      stroke-width="${r.crosses ? 0.55 : 0.35}" stroke-linecap="round"
-      ${r.crosses ? 'stroke-dasharray="1.8 1.5"' : ''}/>`;
+    if (!a || !b) continue;
+    roadOf[r.from] = roadOf[r.from] || r; roadOf[r.to] = roadOf[r.to] || r;
+    const d = roadCurve(r, a, b);
+    const w = r.crosses ? 2.5 : r.main ? 3 : 2;
+    const col = r.crosses ? 'rgba(199,163,84,.6)' : r.main ? 'rgba(172,188,182,.5)' : 'rgba(159,176,170,.38)';
+    roadCasing += `<path d="${d}" fill="none" stroke="rgba(6,10,8,.6)" stroke-width="${w + 2.6}"
+      stroke-linecap="round" vector-effect="non-scaling-stroke"/>`;
+    roadLanes += `<path d="${d}" fill="none" stroke="${col}" stroke-width="${w}" stroke-linecap="round"
+      vector-effect="non-scaling-stroke" ${r.crosses ? 'stroke-dasharray="7 5"' : ''}/>`;
+  }
+
+  // A dark threshold under every place, so a road visibly ARRIVES somewhere
+  // instead of slipping beneath a floating picture.
+  const halos = m.nodes.map((n) => {
+    const r = n.discovered === false ? 1.7 : 2.9;
+    return `<ellipse cx="${n.x}" cy="${n.y}" rx="${r}" ry="${(r / YS).toFixed(2)}"
+      fill="rgba(9,14,12,.92)" stroke="rgba(159,176,170,.2)" stroke-width="1" vector-effect="non-scaling-stroke"/>`;
   }).join('');
 
+  // A signpost leans the way its road runs - just a few degrees, enough to
+  // say "that way" without turning the label on its head.
+  const tiltFor = (n) => {
+    const r = roadOf[n.id];
+    if (!r) return 0;
+    const o = byId[r.from === n.id ? r.to : r.from];
+    if (!o) return 0;
+    let ang = Math.atan2(vy(o.y - n.y), o.x - n.x) * 180 / Math.PI;
+    ang = ((ang % 180) + 180) % 180;
+    if (ang > 90) ang -= 180;
+    return Math.max(-13, Math.min(13, ang));
+  };
+
   $('mapwrap').innerHTML = `<div class="canvas">
-    <svg viewBox="0 0 100 100" preserveAspectRatio="none">${regionShapes}${roads}</svg>
-    ${regionChips}` +
+    <svg viewBox="0 0 100 100" preserveAspectRatio="none">${zoneShapes}${roadCasing}${roadLanes}${halos}</svg>
+    ${zoneLabels}` +
     m.nodes.map((n) => {
       const pips = n.here.slice(0, 4).map((c) =>
         `<img src="${esc(c.portrait)}" alt="" title="${esc(c.name)}" loading="lazy">`).join('') +
@@ -2953,7 +3368,7 @@ async function loadMap() {
             : '';
       if (n.discovered === false) {
         return `<div class="mapnode unknown" data-place="${esc(n.id)}"
-          style="left:${n.x}%;top:${n.y}%" role="button" tabindex="0">
+          style="left:${n.x}%;top:${n.y}%;--tilt:${tiltFor(n).toFixed(0)}deg" role="button" tabindex="0">
           <span class="roadlabel">${esc(n.label || '?')}</span>
         </div>`;
       }
@@ -2963,15 +3378,15 @@ async function loadMap() {
         <img src="${esc(n.art)}" alt="" loading="lazy">
         <b>${esc(n.name)}</b><i>${esc(note)}</i>
         <div class="pips">${pips}</div></div>`;
-  // A repaint replaces the content; the zoom layer re-wraps it and the
-  // current transform is applied again so the view does not jump to 1:1.
-  applyZoom();
     }).join('') + '</div>';
 
   for (const el of $('mapwrap').querySelectorAll('[data-place]')) {
     el.onclick = () => openPlaceSheet(el.dataset.place);
     el.onkeydown = (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openPlaceSheet(el.dataset.place); } };
   }
+  // A repaint replaces the content; the zoom layer re-wraps it and the
+  // current transform is applied again so the view does not jump to 1:1.
+  applyZoom();
   showPlace(DEST && byId[DEST] ? DEST : at);
 }
 
@@ -3258,6 +3673,45 @@ async function fetchNews(o) {
   return true;
 }
 
+/* NOTABLE against the hum, mirrored from src/adapter/chronicle.ts (NEWS_FLOOR
+   + ROUTINE_NEWS): the market breathing and the daily grind stay behind a
+   fold; everything loud enough is news. Measured before this split, 63 of 80
+   raw /api/news rows were price drift and 22 salient events sat under them. */
+const NEWS_FLOOR = 0.5;
+const NEWS_ROUTINE = new Set(['PriceChanged', 'PriceDrift', 'Spoke', 'Said', 'Asked', 'Responded',
+  'Gossiped', 'Reacted', 'Worked', 'WorkedPublic', 'Rested', 'Ate', 'Waited', 'Moved', 'Arrived',
+  'Bought', 'Sold', 'Gathered', 'Stored', 'KeepPaid', 'KeepSettled', 'Conceived', 'PrivateHour']);
+/* A raw translation key must never reach a player as news (audit §1), so a
+   line whose whole text is still a key stays out of the notable fold. */
+const isNotable = (e) => (e.salience || 0) >= NEWS_FLOOR && !NEWS_ROUTINE.has(e.type)
+  && !KEYISH.test(e.text || '');
+const notableNews = () => (NEWS || []).filter(isNotable);
+
+/* The village news fold on the rail: notable lines, one per (kind, actor,
+   day) so a busy bailiff is a sentence rather than a queue, with the hum
+   behind one more fold for whoever wants the market's every breath. */
+function newsCard() {
+  const seen = new Set();
+  const rows = notableNews().filter((e) => {
+    const k = e.type + '|' + (e.actorId || '') + '|' + e.day;
+    if (seen.has(k)) return false;
+    seen.add(k);
+    return true;
+  }).slice(0, 12);
+  if (!rows.length) return '';
+  const small = (NEWS || []).filter((e) => !isNotable(e)).slice(0, 20);
+  const line = (e) => `<div class="come"><span class="g">${(BIG[e.type] && BIG[e.type].glyph) || '•'}</span>
+      <span class="t">${esc(e.text)}</span><span class="at">${esc(F('dayN', null, { n: e.day }))}</span></div>`;
+  return `<details class="drawer" data-dk="news" ${drawerOpen('news') ? 'open' : ''}>
+    <summary>${esc(U('villageNews', 'Village news'))}<span class="n">(${rows.length})</span></summary>
+    <div class="inner">${rows.map(line).join('')}
+      ${small.length ? `<details class="drawer" data-dk="newsAll" ${drawerOpen('newsAll') ? 'open' : ''} style="margin-top:8px">
+        <summary>${esc(U('smallNews', 'The small news'))}<span class="n">(${small.length})</span></summary>
+        <div class="inner">${small.map(line).join('')}</div>
+      </details>` : ''}</div>
+  </details>`;
+}
+
 // --- real-clock promises ---------------------------------------------------
 // One phase is a real hour at brisk. A companion game lives on "come back at
 // six" — so every world timer is translated into the player's own clock.
@@ -3358,6 +3812,22 @@ function paintFight(o) {
   }
 }
 
+/* One scene, held: dark ground, the picture if there is one, the prose, and
+   a single way out. The world's intimate moments are read, not skimmed. */
+function showScene(sc) {
+  const old = document.querySelector('.sheet.scenesheet'); if (old) old.remove();
+  const el = document.createElement('div');
+  el.className = 'sheet scenesheet';
+  el.innerHTML = `<div class="panel">
+    <button class="close ghost" id="scClose">✕</button>
+    ${sc.art ? `<img class="sceneart" src="${esc(sc.art)}" alt="">` : ''}
+    <p class="scenetext">${esc(sc.text || '')}</p>
+  </div>`;
+  el.onclick = (e) => { if (e.target === el) el.remove(); };
+  document.body.appendChild(el);
+  $('scClose').onclick = () => el.remove();
+}
+
 function paintMoments() {
   const host = $('moments');
   if (!host) return;
@@ -3374,10 +3844,58 @@ function paintMoments() {
     kicker: (U('rumourKicker', 'Prý')) + (r.teller ? ' · ' + r.teller : ''),
     text: r.text,
   }));
-  host.innerHTML = MOMENT_QUEUE.map(momentHtml).join('') + evs.map(momentHtml).join('') + rum.map(momentHtml).join('');
+  // ONE VILLAGE HEADLINE A DAY, where the player actually looks: the loudest
+  // notable line of today that did not already happen in front of their eyes.
+  const local = new Set(evs.map((m) => m.text));
+  const head = notableNews()
+    .filter((e) => e.day === dayAt(o.tick) && !local.has(e.text))
+    .sort((a, b) => (b.salience || 0) - (a.salience || 0))[0];
+  const crier = head ? [{
+    tone: (BIG[head.type] && BIG[head.type].tone) || '',
+    glyph: (BIG[head.type] && BIG[head.type].glyph) || '⚑',
+    img: head.portrait,
+    kicker: U('villageTalk', 'The village talks'),
+    text: head.text,
+  }] : [];
+  host.innerHTML = MOMENT_QUEUE.map(momentHtml).join('') + evs.map(momentHtml).join('')
+    + crier.map(momentHtml).join('') + rum.map(momentHtml).join('');
 }
 
 // --- what is coming: every timer in the world, surfaced as a promise -------
+// Two sources braided together: the clocks the client can compute for itself
+// (the phase, the season's turn), and /api/coming - the server's own
+// anticipation feed, which knows what no client arithmetic can: the wages
+// owed, the debts signed, the seat being voted on, the famine by its name.
+let COMING = null, COMING_TICK = -1;
+/* Keys the rail already says with its own clock arithmetic; the server's copy
+   of those would say the same thing twice. */
+const COMING_LOCAL = new Set(['coming.winterComes', 'coming.springComes', 'coming.travel', 'coming.skyBrooding']);
+const COMING_GLYPH = {
+  'coming.childDue': '✶', 'coming.childDueSpouse': '✶',
+  'coming.war': '⚔', 'coming.return': '⚔',
+  'coming.commission': '⚑',
+  'coming.wagesOwed': '⚒', 'coming.wagesYouOwe': '⚒',
+  'coming.debtDue': '⚖', 'coming.owedToYou': '⚖', 'coming.election': '⚖',
+  'coming.suspicion': '❝',
+  'coming.famine': '✚', 'coming.famineEmpty': '✚',
+};
+const COMING_WARN = new Set(['coming.famine', 'coming.famineEmpty', 'coming.wagesYouOwe', 'coming.debtDue', 'coming.war']);
+async function fetchComing(o) {
+  if (!o || COMING_TICK === o.tick) return false;
+  const c = await api('/coming');
+  if (c.error || !c.items) return false;
+  COMING = c; COMING_TICK = o.tick;
+  return true;
+}
+const comingServerRows = () => ((COMING && COMING.items) || [])
+  .filter((i) => !COMING_LOCAL.has(i.key))
+  .map((i) => ({
+    g: COMING_GLYPH[i.key] || '•',
+    txt: i.text,
+    at: i.atTick != null && i.atTick > (OBS ? OBS.tick : 0) ? realWhen(i.atTick) : '',
+    cls: COMING_WARN.has(i.key) ? 'warn' : '',
+  }));
+
 function comingCard() {
   const o = OBS;
   if (!o) return '';
@@ -3401,6 +3919,8 @@ function comingCard() {
       at: realWhen(o.tick + turn), cls: 'cold' });
   }
   if (SKY_BAD) rows.push({ g: '☁', txt: U('skyBadShort'), at: '', cls: 'warn' });
+  // The server's own promises: what is owed, suspected, awaited and open.
+  for (const r of comingServerRows()) rows.push(r);
   // THE ONE MOST PRESSING GOAL, as the current worry - the rest of the year's
   // goals live behind the fold below (brief §7: one worry, one link).
   let worry = '';
@@ -3489,7 +4009,7 @@ function goalsCard() {
   if (!GOALS || !(GOALS.goals || []).length) return '';
   return `<details class="drawer" id="railGoals" data-dk="goals" ${drawerOpen('goals') ? 'open' : ''}>
     <summary>${esc(GOALS.title || U('goalsTitle', 'Letos chci…'))}<span class="n">(${GOALS.goals.length})</span></summary>
-    <div class="inner">${GOALS.goals.map((g) => `<div class="arcrow">
+    <div class="inner">${GOALS.goals.map((g) => `<div class="arcrow goalrow" data-goal="${esc(g.id)}" role="button" tabindex="0">
       <span class="big" style="font-size:13.5px;line-height:1.35;display:block">${esc(g.text)}</span>
       <div class="arcbar"><i style="width:${Math.max(2, Math.min(100, Math.round((g.progress || 0) * 100)))}%"></i></div>
       ${g.done && g.doneText ? `<span class="sub">${esc(g.doneText)}</span>` : ''}
@@ -3569,14 +4089,22 @@ async function openKronika(week) {
 // screen in the game: what happened TO you, then what moved in the village,
 // heaviest first, each with a face. Captured BEFORE paintStreams marks the
 // stream as read, shown once per sitting.
-let AWAY = null, AWAY_DONE = false;
+let AWAY = null, AWAY_DONE = false, AWAY_CAPTURED = false;
 let SINCE = null;
 let MY_ROLE = '';
+/* Which world is behind this door. Changes on every reseed; see server.ts. */
+let WORLD_EPOCH = 0;
 function captureAway(o) {
-  if (AWAY_DONE || !o.characterId) return;
+  if (AWAY_CAPTURED || AWAY_DONE || !o.characterId) return;
+  AWAY_CAPTURED = true;
   let last = null;
   try { last = JSON.parse(localStorage.getItem('world.lastSeen.' + o.characterId) || 'null'); } catch { last = null; }
-  if (!last || !(o.tick - last.tick >= 2)) { AWAY_DONE = true; return; }
+  // No local record only means THIS BROWSER has no guess - a new device, a
+  // cleared store. It must not close the veil: the server digest knows the
+  // real last visit and still gets its say in maybeAway. (This used to set
+  // AWAY_DONE here, and a returning player on a fresh browser was told
+  // nothing at all - the exact player the digest exists for.)
+  if (!last || !(o.tick - last.tick >= 2)) return;
   AWAY = {
     sinceTick: last.tick,
     awayMs: last.ms ? Math.max(0, Date.now() - last.ms)
@@ -3598,12 +4126,21 @@ function awayWords(ms) {
   const d = Math.round(h / 24);
   return F('awayDays', null, { n: d, w: dayWord(d) });
 }
+/* The veil closes on what is ahead: the same server rows the rail carries,
+   so coming back reads "here is what happened - and here is what waits". */
+function comingVeilSec() {
+  const rows = comingServerRows().slice(0, 4);
+  if (!rows.length) return '';
+  return `<h3 class="sec away-sec">${esc(U('whatsComing'))}</h3>` + rows.map((r) =>
+    `<div class="come ${r.cls}"><span class="g">${r.g}</span><span class="t">${esc(r.txt)}</span><span class="at">${esc(r.at)}</span></div>`).join('');
+}
 async function maybeAway(o) {
   // The server's digest, when it has one, outranks the local guess: it saw
   // everything since the real last visit, ranked it, and kept the wall.
   if (!AWAY_DONE && SINCE && !SINCE.error && !SINCE.firstVisit && (SINCE.items || []).length) {
     AWAY_DONE = true;
     const d = SINCE; SINCE = null;
+    try { await fetchComing(o); } catch { /* the veil stands without it */ }
     const sec = (kind, label) => {
       const rows = d.items.filter((i) => i.kind === kind);
       if (!rows.length) return '';
@@ -3617,7 +4154,8 @@ async function maybeAway(o) {
     const cards =
       sec('toYou', U('happenedToYou')) +
       sec('people', U('peopleYouKnow', 'People you know')) +
-      sec('world', U('meanwhileVillage'));
+      sec('world', U('meanwhileVillage')) +
+      comingVeilSec();
     if (cards) {
       showAwayVeil(d.title || F('awayHead', null, { time: awayWords((d.awayPhases || 0) * (o.phaseSeconds || 3600) * 1000) }),
         F('awayPhases', null, { n: d.awayPhases || 0 }), cards);
@@ -3628,6 +4166,7 @@ async function maybeAway(o) {
   AWAY_DONE = true;
   const a = AWAY; AWAY = null;
   await fetchNews(o);
+  try { await fetchComing(o); } catch { /* the veil stands without it */ }
   const mine = new Set(a.personal.map((t) => t.id));
   const news = NEWS
     .filter((e) => e.tick > a.sinceTick && !mine.has(e.id) && e.actorId !== o.characterId
@@ -3652,7 +4191,8 @@ async function maybeAway(o) {
       img: e.portrait,
       kicker: F('dayN', null, { n: e.day }),
       text: e.text,
-    })).join('');
+    })).join('') +
+    comingVeilSec();
   showAwayVeil(F('awayHead', null, { time: awayWords(a.awayMs) }),
     F('awayPhases', null, { n: a.phases }), cards);
 }
@@ -3854,12 +4394,24 @@ function candleOut() {
   $('bootveil').classList.remove('hidden');
   const me = await api('/me');
   MY_ROLE = (me && me.role) || '';
+  WORLD_EPOCH = (me && me.worldEpoch) || 0;
   if (me.error) { TOKEN = ''; localStorage.removeItem('world.token'); candleOut(); show('entry'); return; }
   listen();
   if (me.characterId) {
+    if (location.hash === '#obs') {
+      // The truth chronicle is reached from ADMINISTRATION only (deep link).
+      show('play'); await refresh();
+      if (MY_ROLE === 'admin') { show('obs'); loadChronicle(); }
+      return;
+    }
     if (location.hash === '#map') {
       // Deep link straight onto the map (also what the headless debug eye uses).
-      show('play'); await refresh(); $('tabMap').click(); return;
+      show('play'); await refresh(); $('tabMap').click();
+      try {
+        const auto = sessionStorage.getItem('world.autosheet');
+        if (auto) { sessionStorage.removeItem('world.autosheet'); setTimeout(() => openPlaceSheet(auto), 1800); }
+      } catch { /* debug-only convenience */ }
+      return;
     }
     // THE DIGEST COMES FIRST, AND THE ORDER IS A CONTRACT.
     //

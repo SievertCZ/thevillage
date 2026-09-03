@@ -33,7 +33,7 @@ import { placeSvg, portraitSvg, renderPrompt, placePrompt } from '../visual/iden
 import { renderTo } from '../visual/render.ts';
 import { atelierConfigured, drain, enqueue, health as atelierHealth, renderedUrl } from '../visual/atelier.ts';
 import { ART_DIR, artPath, artUrl, provider, providerNote } from '../visual/render.ts';
-import { REGION_LABEL, pointFor, regionBounds } from '../visual/map.ts';
+import { REGION_LABEL, bendFor, pointFor, regionBounds, zoneOf } from '../visual/map.ts';
 import { starvationOf } from '../world/survival.ts';
 import { buildDossier, speakBack, speechConfigured, speechProvider } from '../agent/speech.ts';
 import { reactiveIntent } from '../agent/native.ts';
@@ -44,9 +44,13 @@ import {
   accountForSession,
   characterForAccount,
   closeSession,
-  login,
+  loginAsync,
+  loginDelayMs,
+  loginFailed,
+  loginSucceeded,
   nickTaken,
-  register,
+  registerAsync,
+  TooBusy,
 } from './auth.ts';
 import { adminAccount, ensureAdminAccounts, handleAdmin, roleOf } from './admin.ts';
 import { handleAuthor } from './author.ts';
@@ -79,11 +83,63 @@ import { buildContext } from '../visual/context.ts';
 // which arrive percent-encoded and then fail every filesystem check.
 const PUBLIC_DIR = fileURLToPath(new URL('../../public/', import.meta.url));
 
-type Client = { res: ServerResponse; locale: Locale };
+/** The arrival plates. Beside the art, for the same reason (`visual/render.ts`). */
+const INTRO_DIR = process.env.WORLD_INTRO_DIR || 'data/intro';
+
+/**
+ * A LISTENER IS SOMEBODY, NOT A SOCKET.
+ *
+ * The stream used to hold nothing but a response and a locale, which is
+ * precisely why it could not filter: there was nobody to filter FOR. It now
+ * carries the session that opened it, and who that session is is resolved
+ * fresh on every tick, so taking a body mid-stream starts the events flowing
+ * without reconnecting.
+ */
+type Client = { res: ServerResponse; locale: Locale; token: string; owner: string };
 const clients = new Set<Client>();
+
+/**
+ * A set with no ceiling is a memory leak with a URL. Sixty-four open streams is
+ * far more than a village ever needs and far less than a script can exhaust the
+ * process with; four per account covers a player with several tabs open.
+ */
+const MAX_STREAMS = 64;
+const MAX_STREAMS_PER_OWNER = 4;
+/** How many events one tick's letter carries, per reader. Unchanged from before. */
+const PER_TICK_EVENTS = 25;
+/** A comment down the wire, so an idle stream is not mistaken for a dead one. */
+const STREAM_KEEPALIVE_MS = 25_000;
+
+/**
+ * WHICH LANGUAGES ARE ACTUALLY BEING READ.
+ *
+ * The voice cache is keyed by locale, and the warm pass ran under a hardcoded
+ * 'en' while every read went through the player's own locale - so a Czech
+ * player never hit a warm entry once and waited for the model on every look.
+ * A locale earns its warming by somebody looking at the world in it; the entry
+ * lapses when nobody has for half an hour, so a single visitor does not double
+ * the model bill for good.
+ */
+const READING_WINDOW_MS = 30 * 60_000;
+const localesSeen = new Map<Locale, number>();
+
+function noteLocaleInPlay(locale: Locale): void {
+  localesSeen.set(locale, Date.now());
+}
 
 export type ServerOptions = {
   port: number;
+  /**
+   * Which interface to bind. Loopback unless the operator says otherwise; see
+   * the note on `--public` in `src/serve.ts`.
+   */
+  host?: string;
+  /**
+   * Believe `x-forwarded-for` from a loopback socket. Off unless the operator
+   * says there is a proxy in front, because otherwise the header is simply
+   * whatever the caller typed - see `sourceOf`.
+   */
+  trustProxy?: boolean;
   phaseMs: number;
   locale: Locale;
   accounts: DB;
@@ -94,6 +150,155 @@ export type ServerOptions = {
    */
   dev?: boolean;
 };
+
+/** The shape of an event this file needs in order to decide who may see it. */
+type Perceivable = {
+  placeId: string | null;
+  actorId: string | null;
+  targetId: string | null;
+  visibility: string;
+};
+
+/**
+ * COULD THIS CHARACTER HAVE LEARNED THIS?
+ *
+ * One rule, assembled from the two the world already had, so that a leak has
+ * to be introduced in one place rather than in three:
+ *
+ *   - perception's wall (`src/world/perception.ts`) - a private event is the
+ *     actor's own and nobody else's, whoever else it touched;
+ *   - the chronicle's notion of what a reader has discovered
+ *     (`discoveredBy` in `chronicle.ts`) - a local happening reaches you only
+ *     where you have actually stood.
+ *
+ * Both `/api/why` and the live stream ask here and nowhere else. Public and
+ * institutional events are village-wide news by construction, and a thing with
+ * no place and no face is the weather - the frost, the war, the election call -
+ * which nobody has to discover.
+ *
+ * `discovered` is the caller's cache of `discoveredBy(...).places`; a broadcast
+ * asks about twenty-five events at once and must not walk the events table
+ * twenty-five times to answer.
+ */
+function canPerceive(
+  world: World,
+  viewerId: string,
+  ev: Perceivable,
+  discovered?: Set<string>,
+): boolean {
+  // Your own deeds are always yours to ask about.
+  if (ev.actorId === viewerId) return true;
+  // Private is private. perception.ts keeps it to the actor and so do we.
+  if (ev.visibility === 'private') return false;
+  if (ev.targetId === viewerId) return true;
+  if (!ev.placeId && !ev.actorId) return true;
+  if (ev.visibility === 'public') return true;
+  // Everything else - `local` today, and `institutional` or whatever else the
+  // closed set in core/types.ts grows tomorrow - reaches you only where you
+  // have stood. An unrecognised visibility takes the NARROW branch on purpose:
+  // a new kind of secrecy must not become village news by falling through.
+  const places = discovered ?? discoveredBy(world, viewerId).places;
+  return Boolean(ev.placeId && places.has(ev.placeId));
+}
+
+/**
+ * Undo a failed phase. True if the world is back where the phase began; false
+ * if the transaction could not be closed, which is not survivable - see the
+ * caller.
+ */
+function unwind(world: World): boolean {
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      world.db.exec('ROLLBACK');
+      return true;
+    } catch {
+      // Nothing was open (the throw happened before BEGIN took effect), which
+      // is also a world that is where it began. Distinguish the two by asking.
+      try {
+        world.db.exec('BEGIN IMMEDIATE');
+        world.db.exec('ROLLBACK');
+        return true;
+      } catch {
+        /* still wedged; try once more, then give up */
+      }
+    }
+  }
+  return false;
+}
+
+/** The row shape a broadcast reads, in the shape `canPerceive` expects. */
+function perceivableRow(r: {
+  place_id: string | null;
+  actor_id: string | null;
+  target_id: string | null;
+  visibility: string;
+}): Perceivable {
+  return { placeId: r.place_id, actorId: r.actor_id, targetId: r.target_id, visibility: r.visibility };
+}
+
+/**
+ * THE SESSION, AS A BROWSER CAN CARRY IT INTO AN EventSource.
+ *
+ * Every other route takes `x-world-token`, but `EventSource` cannot set a
+ * header, which is the whole reason the stream was left open to anybody. So a
+ * live session is mirrored into an httpOnly, same-site cookie the first time a
+ * valid token is seen on any request, and ONLY `/api/stream` ever reads it back
+ * - nothing else in the adapter is reachable by cookie alone, so this widens no
+ * cross-site surface. `?token=` works too, for a client that is not a browser.
+ */
+const SESSION_COOKIE = 'lv_session';
+
+function cookieToken(req: IncomingMessage): string {
+  const raw = req.headers.cookie;
+  if (!raw) return '';
+  for (const part of raw.split(';')) {
+    const eq = part.indexOf('=');
+    if (eq < 0) continue;
+    if (part.slice(0, eq).trim() !== SESSION_COOKIE) continue;
+    try {
+      return decodeURIComponent(part.slice(eq + 1).trim());
+    } catch {
+      // A malformed percent-escape throws, and this runs on every request that
+      // carries a token - so one corrupt cookie would turn a player's entire
+      // session into 500s. A cookie we cannot read is a cookie we do not have.
+      return '';
+    }
+  }
+  return '';
+}
+
+function setSessionCookie(res: ServerResponse, token: string | null): void {
+  res.setHeader(
+    'set-cookie',
+    token
+      ? `${SESSION_COOKIE}=${encodeURIComponent(token)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=31536000`
+      : `${SESSION_COOKIE}=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0`,
+  );
+}
+
+/**
+ * WHO IS ASKING - for rate limiting, and for nothing else.
+ *
+ * Behind the Herd proxy every socket says 127.0.0.1, so the real client
+ * address only exists in `x-forwarded-for`. That header is also written by
+ * whoever is talking to us, and "trust it when the socket is loopback" is not
+ * the safe-looking rule it appears to be: the world now BINDS to loopback, so
+ * every socket is loopback and the header would always be believed. A stranger
+ * could then mint a fresh source per request and walk straight through the
+ * limit, or borrow somebody else's address and spend their allowance for them.
+ *
+ * So it is believed only when the operator says there is a proxy in front,
+ * with `--trust-proxy`, and even then only from a loopback socket.
+ */
+function sourceOf(req: IncomingMessage, trustProxy: boolean): string {
+  const socket = req.socket.remoteAddress ?? 'unknown';
+  const loopback = socket === '127.0.0.1' || socket === '::1' || socket === '::ffff:127.0.0.1';
+  if (trustProxy && loopback) {
+    const fwd = String(req.headers['x-forwarded-for'] ?? '').split(',')[0].trim();
+    if (fwd) return fwd;
+  }
+  return socket;
+}
 
 /** What every newcomer arrives with, regardless of disposition. */
 const STARTING_COIN = 20;
@@ -109,35 +314,115 @@ export function startServer(db: DB, opts: ServerOptions): void {
   // seed account is promoted here so a fresh accounts file has its admin.
   ensureAdminAccounts(accounts);
 
+  // ONE PHASE, ALL OF IT OR NONE OF IT.
+  //
+  // `tick()` writes as it goes and only moves the clock at the end, so a phase
+  // that threw in the middle left half a phase on disk. The old answer here was
+  // to log the error and step the clock PAST it, which silently dropped wages,
+  // starvation, spoilage, relief and births for that phase and called the day
+  // done. A world that quietly skips its own physics is worse than one that
+  // stops - a missing morning is a lie the village then builds on.
+  //
+  // So a phase now runs inside a transaction. A throw rolls it back to exactly
+  // where it began and the clock is left STANDING ON IT: nothing was half-done
+  // and nothing was skipped. The village then stops advancing, loudly.
+  //
+  // It is not retried, for two reasons. A native tick is a pure function of
+  // (state, seed), and the rollback restores both, so a second attempt would
+  // fail in precisely the same place; and the World object's id counters and
+  // rng have already moved on in memory, where no rollback reaches them, so a
+  // "retry" would not even be the same phase. The process stays up, because the
+  // world must still be readable and the reason must still be visible - it is
+  // the simulation that halts, not the server.
+  let halted: { tick: number; phase: string; error: string; at: string } | null = null;
+  let clockTimer: ReturnType<typeof setInterval> | null = null;
+
+  /** The world's own language until somebody looks at it in another one. */
+  const localesInPlay = (): Locale[] => {
+    const cutoff = Date.now() - READING_WINDOW_MS;
+    const live = [...localesSeen].filter(([, at]) => at >= cutoff).map(([l]) => l);
+    return live.length ? live : [opts.locale];
+  };
+
   const catchUp = () => {
+    if (halted) return;
     const meta = worldClock(world);
     const target = tickFor(meta.epochMs, meta.phaseSeconds, Date.now());
     // A generous bound: if a laptop was asleep for a week we do not want to
     // simulate a week in one blocking loop.
     let budget = 64;
     while (world.tick < target && budget-- > 0) {
-      // A defect anywhere in a day's simulation used to end the process, and
-      // because the clock is re-anchored from the stored tick on boot, the
-      // restart landed on the same fatal tick and died again. One reviewer
-      // logged twenty crashes in four minutes on the same broken instant. A
-      // world is allowed to have a bad day; it is not allowed to stop.
+      const before = world.tick;
+      const phase = world.time().phase;
+      let report: TickReport;
+      // OPENING the transaction is not the tick's business. It fails when
+      // somebody ELSE has left one open - `content/validate.ts` can leak a
+      // savepoint on an unlucky path - and halting the world for that would
+      // punish a phase that was never even attempted. Log it and come back in
+      // a second; the connection usually sorts itself out.
       try {
-        const before = world.tick;
-        const report = tick(world);
-        // The voice layer reads the phase that has just COMMITTED and starts
-        // work without waiting. It must never sit inside tick(): a model in the
-        // tick path is the one thing the whole determinism design exists to
-        // prevent. `sinceTick` matters when a sleeping laptop wakes and the
-        // loop catches up several phases at once - without it, everything but
-        // the last phase would pass in silence.
-        warmVoices(world, 'en', { sinceTick: before });
-        broadcast(world, report);
+        world.db.exec('BEGIN IMMEDIATE');
       } catch (err) {
-        console.error(`[world] tick ${world.tick} failed:`, err);
-        // Step over the wreckage so the same instant cannot trap us forever.
-        // The failure is on the record; the village goes on.
-        world.setTick(world.tick + 1);
+        console.error('[world] could not open a transaction for tick', before, err);
+        return;
       }
+      try {
+        report = tick(world);
+        world.db.exec('COMMIT');
+      } catch (err) {
+        if (!unwind(world)) {
+          // A rollback that will not roll back leaves the write transaction
+          // OPEN on the one connection this process has. Every later write -
+          // an act, a message, a last-seen - would then pile up in a
+          // transaction that is never committed and is lost on exit, and the
+          // server would go on cheerfully answering as if it had saved them.
+          // There is no honest way to keep serving from here.
+          console.error(
+            `\n[world] FATAL. Tick ${before} (${phase}) failed AND the rollback failed.\n` +
+              `        The connection is left in an unknown state; stopping rather than\n` +
+              `        pretending later writes are durable.\n`,
+            err instanceof Error ? err.stack : err,
+          );
+          process.exit(1);
+        }
+        halted = {
+          tick: before,
+          phase,
+          error: err instanceof Error ? `${err.message}\n${err.stack ?? ''}` : String(err),
+          at: new Date().toISOString(),
+        };
+        console.error(
+          `\n[world] HALTED. Tick ${before} (${phase}) threw and was rolled back whole.\n` +
+            `        The clock stands on it: no phase has been skipped and nothing is half-applied.\n` +
+            `        Fix the cause and restart; the world resumes from tick ${before}.\n`,
+          err instanceof Error ? err.stack : err,
+        );
+        if (clockTimer) clearInterval(clockTimer);
+        clockTimer = null;
+        return;
+      }
+      // The voice layer reads the phase that has just COMMITTED and starts
+      // work without waiting. It must never sit inside tick(): a model in the
+      // tick path is the one thing the whole determinism design exists to
+      // prevent. `sinceTick` matters when a sleeping laptop wakes and the
+      // loop catches up several phases at once - without it, everything but
+      // the last phase would pass in silence.
+      //
+      // It is warmed in the languages people are actually READING in. It used
+      // to warm under a hardcoded 'en' while `/api/observe` looked the line up
+      // under the player's own locale, so a Czech player never once hit the
+      // warm cache and waited for the model every time.
+      //
+      // The budget is DIVIDED between the live locales, not spent again for
+      // each: `warmVoices` takes its allowance per call, so looping without
+      // this would multiply the model bill by however many languages happen to
+      // be in play.
+      const locales = localesInPlay();
+      const share = (n: number) => Math.max(1, Math.floor(n / locales.length));
+      for (const loc of locales) {
+        warmVoices(world, loc, { sinceTick: before, actBudget: share(4), placeBudget: share(3) });
+      }
+      broadcast(world, accounts, report);
     }
   };
 
@@ -147,7 +432,12 @@ export function startServer(db: DB, opts: ServerOptions): void {
 
     // --- API ---------------------------------------------------------------
     if (url.pathname.startsWith('/api/')) {
-      handleApi(world, accounts, req, res, url, locale, opts, catchUp).catch((err: unknown) => {
+      // The tick and the phase, never the stack: a player is owed the fact that
+      // the world has stopped, not the shape of the defect that stopped it.
+      // The full trace is in the server log, where it belongs.
+      const publicHalt = () =>
+        halted ? { tick: halted.tick, phase: halted.phase, at: halted.at } : null;
+      handleApi(world, accounts, req, res, url, locale, opts, catchUp, publicHalt).catch((err: unknown) => {
         // EVERY 500 LEAVES A TRACE IN THE SERVER LOG (Jan: "loguj chyby").
         console.error('[api]', url.pathname, err instanceof Error ? err.stack : err);
         json(res, 500, { error: String(err) });
@@ -156,6 +446,42 @@ export function startServer(db: DB, opts: ServerOptions): void {
     }
 
     // --- rendered art, kept locally so a face never depends on a CDN --------
+    // THE ARRIVAL, IN PICTURES. Six plates shown once, after a character is
+    // made and before the village. They live beside the art rather than in
+    // `public/` because they are world content, not client chrome - the same
+    // reason `data/art` is where it is. Numbered only; the captions are painted
+    // into the plates themselves.
+    if (url.pathname.startsWith('/intro/')) {
+      const name = decodeURIComponent(url.pathname.slice('/intro/'.length));
+      // HOW MANY PLATES THERE ARE IS THE SERVER'S BUSINESS, not a number the
+      // client carries. The set went from six to seven the day it was made -
+      // a missing plate was drawn and everything after it renumbered - and a
+      // hardcoded count would have quietly dropped the last one. Counting up
+      // from 1 until a gap also means an eighth plate needs no code at all.
+      if (name === 'manifest.json') {
+        let plates = 0;
+        while (existsSync(join(INTRO_DIR, `${plates + 1}.png`)) && plates < 32) plates += 1;
+        json(res, 200, { plates });
+        return;
+      }
+      if (!/^[0-9]{1,2}\.png$/.test(name)) {
+        res.writeHead(400).end('bad path');
+        return;
+      }
+      const file = join(INTRO_DIR, name);
+      if (!existsSync(file)) {
+        res.writeHead(404).end('not found');
+        return;
+      }
+      res.writeHead(200, {
+        'content-type': 'image/png',
+        // Two megabytes a plate, and a player sees them once. Cache hard.
+        'cache-control': 'public, max-age=604800',
+      });
+      res.end(readFileSync(file));
+      return;
+    }
+
     if (url.pathname.startsWith('/art/')) {
       const name = decodeURIComponent(url.pathname.slice('/art/'.length));
       if (/[\/]|\.\./.test(name)) {
@@ -217,12 +543,23 @@ export function startServer(db: DB, opts: ServerOptions): void {
     res.end(readFileSync(file));
   });
 
-  server.listen(opts.port, () => {
+  // Loopback unless the caller named something wider. The URLs below say
+  // 127.0.0.1 rather than localhost on purpose: on Windows `localhost` reaches
+  // for ::1 first, and a world bound to one loopback family should not look
+  // broken because the name was resolved to the other one.
+  const host = opts.host ?? '127.0.0.1';
+  const loopback = host === '127.0.0.1' || host === '::1' || host === 'localhost';
+  server.listen(opts.port, host, () => {
     console.log(`\n  The Living Village is running.`);
-    console.log(`  Play:     http://localhost:${opts.port}/`);
-    console.log(`  Observer: http://localhost:${opts.port}/#observer`);
-    console.log(`  Admin:    http://localhost:${opts.port}/admin.html (admin accounts only)`);
-    console.log(`  A phase passes every ${Math.round(opts.phaseMs / 1000)}s.\n`);
+    console.log(`  Play:     http://127.0.0.1:${opts.port}/`);
+    console.log(`  Observer: http://127.0.0.1:${opts.port}/#observer`);
+    console.log(`  Admin:    http://127.0.0.1:${opts.port}/admin.html (admin accounts only)`);
+    console.log(`  A phase passes every ${Math.round(opts.phaseMs / 1000)}s.`);
+    console.log(
+      loopback
+        ? `  Bound to ${host} - this machine only. --public opens it to the network.\n`
+        : `  BOUND TO ${host} - REACHABLE FROM THE NETWORK. Everyone who can route here can knock.\n`,
+    );
   });
 
   // The world advances on its own, whether or not anyone is watching - but it
@@ -230,7 +567,9 @@ export function startServer(db: DB, opts: ServerOptions): void {
   // firing. A restart therefore catches up rather than losing time, and a
   // slow world stays slow.
   catchUp();
-  setInterval(catchUp, 1000);
+  // Kept so a halted phase can stop the clock rather than spin on the wreckage
+  // once a second for the rest of the process's life.
+  if (!halted) clockTimer = setInterval(catchUp, 1000);
 
   // Pictures are requested for everyone and everything once, and then drained
   // on a slow timer entirely outside the tick. If no atelier is configured this
@@ -355,9 +694,17 @@ async function handleApi(
   locale: Locale,
   opts: ServerOptions,
   catchUp: () => void,
+  haltInfo: () => { tick: number; phase: string; at: string } | null,
 ): Promise<void> {
   const path = url.pathname;
   const token = (req.headers['x-world-token'] as string) ?? url.searchParams.get('token') ?? '';
+
+  // The browser's EventSource cannot carry `x-world-token`, so a live session
+  // is mirrored into a cookie the moment a valid one is seen anywhere. Only
+  // `/api/stream` reads it back; see the note on SESSION_COOKIE.
+  if (token && cookieToken(req) !== token && accountForSession(accounts, token)) {
+    setSessionCookie(res, token);
+  }
 
   // --- the administrator's door --------------------------------------------
   //
@@ -394,23 +741,62 @@ async function handleApi(
   // --- accounts ------------------------------------------------------------
   if (path === '/api/register' && req.method === 'POST') {
     const body = await readBody(req);
-    const r = register(accounts, String(body.email ?? ''), String(body.password ?? ''), locale);
-    if (!r.ok) return json(res, 400, { error: r.code });
-    return json(res, 200, { token: r.token, email: r.account.email, characterId: null });
+    // No failure gate on this door. Everything a registration can get wrong -
+    // a malformed address, a short password, an address already taken - is
+    // refused BEFORE any hashing, so a fumbled form costs nothing and must not
+    // be counted as an attack; counting it would let somebody mistyping their
+    // own registration slow down every login from the same address. The
+    // machine is protected by the bound on concurrent hashing instead.
+    try {
+      const r = await registerAsync(accounts, String(body.email ?? ''), String(body.password ?? ''), locale);
+      if (!r.ok) return json(res, 400, { error: r.code });
+      setSessionCookie(res, r.token);
+      return json(res, 200, { token: r.token, email: r.account.email, characterId: null });
+    } catch (err) {
+      if (!(err instanceof TooBusy)) throw err;
+      res.setHeader('retry-after', '2');
+      return json(res, 503, { error: 'busy' });
+    }
   }
 
   if (path === '/api/login' && req.method === 'POST') {
     const body = await readBody(req);
-    const r = login(accounts, String(body.email ?? ''), String(body.password ?? ''));
-    if (!r.ok) return json(res, 401, { error: r.code });
-    return json(res, 200, {
-      token: r.token,
-      email: r.account.email,
-      characterId: characterForAccount(world.db, r.account.id),
-    });
+    const email = String(body.email ?? '').trim().toLowerCase();
+    // Counted against the ACCOUNT and against the SOURCE, because either alone
+    // leaves the other half of the attack open. The answer is a wait and never
+    // a refusal - see the note over the strike record in auth.ts - so the owner
+    // of a much-attacked account still gets in with the correct password, and a
+    // guesser gets roughly one attempt every two seconds.
+    const keys = [`acc:${email}`, `src:${sourceOf(req, Boolean(opts.trustProxy))}`];
+    const wait = loginDelayMs(keys);
+    if (wait > 0) await new Promise((r) => setTimeout(r, wait));
+    try {
+      const r = await loginAsync(accounts, email, String(body.password ?? ''));
+      if (!r.ok) {
+        loginFailed(keys);
+        return json(res, 401, { error: r.code });
+      }
+      loginSucceeded(keys);
+      setSessionCookie(res, r.token);
+      return json(res, 200, {
+        token: r.token,
+        email: r.account.email,
+        characterId: characterForAccount(world.db, r.account.id),
+      });
+    } catch (err) {
+      // The machine is already hashing as much as it means to. This says so on
+      // present load, not on who asked, so it clears by itself in seconds.
+      if (!(err instanceof TooBusy)) throw err;
+      res.setHeader('retry-after', '2');
+      return json(res, 503, { error: 'busy' });
+    }
   }
 
   if (path === '/api/logout' && req.method === 'POST') {
+    // The stream's copy of the key goes with the rest of it: a cookie that
+    // outlives the session it names is the same defect as a controller token
+    // that does, one line further down.
+    setSessionCookie(res, null);
     // Ending the session was not enough: `resolveCharacter` falls back to the
     // character's own controller token, which join wrote and nothing ever
     // cleared, so a logged-out token still walked the body around. A key that
@@ -434,6 +820,13 @@ async function handleApi(
       character: ch
         ? { id: ch.id, nick: ch.name, mind: ch.mind, nature: ch.nature, gender: ch.gender }
         : null,
+      // WHICH WORLD THIS IS. A wiped and reseeded world is a different world,
+      // and the client cannot tell that from "my character died" without being
+      // told - so it promised a bereaved player that "the chronicle remembers
+      // everything they did" about a chronicle that had been deleted with the
+      // rest. The epoch is already public (it is how the clock is drawn) and
+      // changes on every reseed, so it is the honest marker.
+      worldEpoch: worldClock(world).epochMs,
     });
   }
 
@@ -647,6 +1040,13 @@ async function handleApi(
     json(res, 200, {
       version: '0.1.0',
       actions: actionCatalogue().map((a) => ({ ...a, hint: t(locale, a.hintKey) })),
+      // What can be FOUNDED, so the client offers a choice instead of a blank
+      // "jaké" box (Jan: nobody founds "just something"). Validated building
+      // types, minus the village's own offices.
+      foundKinds: all<{ id: string }>(world.db, 'SELECT id FROM building_types ORDER BY id')
+        .map((r) => r.id)
+        .filter((k) => !['square', 'manor', 'retreat', 'house'].includes(k))
+        .map((k) => ({ id: k, name: t(locale, `kind.${k}`) })),
     });
     return;
   }
@@ -657,6 +1057,9 @@ async function handleApi(
     if (!me) return json(res, 401, { error: 'not_embodied' });
     const obs = observe(world, me.id);
     if (!obs) return json(res, 404, { error: 'no such character' });
+    // Somebody is reading the world in this language, so it is worth warming
+    // the voice cache in it - see READING_WINDOW_MS.
+    noteLocaleInPlay(locale);
     markHeard(world, me.id);
     // Looking at the world is what "seen" means: the /api/since digest starts
     // from this tick next time. A returning client should therefore ask for
@@ -691,6 +1094,11 @@ async function handleApi(
       nextPhaseIn: formatCountdown(remainingMs),
       phaseSeconds: clock.phaseSeconds,
       dev: Boolean(opts.dev),
+      // A HALTED WORLD SAYS SO. Additive and absent while all is well, so no
+      // client has to know about it - but a countdown that keeps running while
+      // the tick never changes is the one thing worse than a stopped world,
+      // and this is what lets an interface tell the difference.
+      halted: haltInfo(),
       narrationText: obs.narration.map((n) => render(locale, n.key, n.params)),
       me: { nick: me.name, mind: me.mind, nature: me.nature, office: me.office },
       // The food reserve travels with every observation, so the sidebar and the
@@ -792,6 +1200,12 @@ async function handleApi(
         ...a,
         hint: t(locale, a.hintKey),
         label: t(locale, `actName.${a.type}`),
+        // Why an act that is real is nonetheless not takeable yet. The client
+        // has always been able to draw a verb with its reason where its price
+        // would go; until now it had to guess the reason from its own mirror
+        // of the rules, and had no way at all to know about a rung that was
+        // merely waiting on the clock.
+        blockedReason: a.blockedReasonKey ? t(locale, a.blockedReasonKey) : null,
       })),
       // Each way out carries its own picture, so the map is a map and not a
       // list of place names with one photograph at the top.
@@ -971,6 +1385,55 @@ async function handleApi(
     world.recordIntent(intent, true, null, outcome.eventId);
     const ev = world.event(outcome.eventId);
 
+    // THE PRIVATE HOUR HAS A FACE. The act's own answer carries the picture
+    // the gate has just opened for these two - not a list, not a map pin: the
+    // scene the player is standing in.
+    let scene: { text: string; art: string | null } | null = null;
+    if (type === 'proposition' && ev?.type === 'PaidForCompany') {
+      const her = world.character(String(params.to ?? ''));
+      if (her) {
+        const line = all<{ text_key: string; text_params: string }>(
+          world.db,
+          `SELECT e.text_key, e.text_params FROM events e
+             JOIN causal_edges ce ON ce.child_id = e.id
+            WHERE ce.parent_id = ? AND e.type = 'PrivateHour' LIMIT 1`,
+          outcome.eventId,
+        )[0];
+        // The private picture paints itself the first time somebody has
+        // actually been there - the slot exists in the dataset but nobody had
+        // ever rendered one, so the scene fell back to a street portrait.
+        const priv = `${her.id}__undress`;
+        if (!existsSync(artPath(priv))) {
+          const tr = portraitTraits(her);
+          void renderTo(priv, {
+            prompt: [
+              `a ${her.age >= 40 ? 'woman in her forties' : her.age >= 30 ? 'woman of about thirty' : 'young woman'}`,
+              `${tr.hair} hair loose over her shoulders`, `${tr.skin} skin`,
+              'wearing a simple linen shift, seated on the edge of a freshly made bed',
+              'a single beeswax candle on a chest, a folding screen in the shadow behind her',
+              'alone in a small private chamber at night, quiet and unhurried',
+              'medieval northern European village, muted verdigris and iron palette',
+              'painterly, restrained, documentary',
+            ].join(', '),
+            negative: 'text, watermark, signature, extra fingers, deformed hands, glamour, airbrushed, modern clothing, makeup, neon, plastic skin, nudity, explicit',
+            seed: 20260829,
+            shape: 'portrait_4_3',
+          }).catch(() => {});
+        }
+        scene = {
+          text: line ? render(locale, line.text_key, pj<Record<string, string | number>>(line.text_params, {})) : '',
+          art: pictureOf(world, 'character', her.id, { viewer: { id: me.id, age: me.age } }, 'undress'),
+        };
+      }
+    }
+
+    // A NEWLY FOUNDED BUILDING PAINTS ITSELF. Fire-and-forget: the render
+    // takes seconds on fal and the act never waits for a brush.
+    if (type === 'found' && ev?.placeId) {
+      const pl2 = world.place(ev.placeId);
+      if (pl2) void renderTo(pl2.id, { ...placePrompt(pl2), shape: 'landscape_4_3' }).catch(() => {});
+    }
+
     // The response from whoever was on the receiving end, in the same breath.
     const reply = all<{ text_key: string; text_params: string; payload: string }>(
       world.db,
@@ -1078,6 +1541,7 @@ async function handleApi(
       intentId: intent.id,
       spoken,
       answered,
+      scene,
       text: ev ? render(locale, ev.textKey, ev.textParams) : null,
       reaction: reply ? render(locale, reply.text_key, pj<Record<string, string | number>>(reply.text_params, {})) : null,
       shift: shiftKey ? render(locale, shiftKey, shiftParams) : null,
@@ -1131,6 +1595,43 @@ async function handleApi(
     console.error('[client]', String(body.build ?? '?'), String(body.msg ?? '').slice(0, 500),
       body.src ? `@ ${body.src}:${body.line}` : '', body.stack ? String(body.stack).slice(0, 800) : '');
     return json(res, 200, { ok: true });
+  }
+
+  // WHAT THIS ONE LIFE HAS TOUCHED. The player's own gazetteer: the places
+  // their feet have stood in and the people they have actually dealt with.
+  // This is the player-side answer to the admin-only observer chronicle.
+  if (path === '/api/known') {
+    const me3 = resolveCharacter(world, accounts, token);
+    if (!me3) return json(res, 401, { error: 'not_embodied' });
+    const d = discoveredBy(world, me3.id);
+    const places2 = world.places()
+      .filter((p) => d.places.has(p.id))
+      .map((p) => ({
+        id: p.id, name: p.name, kind: p.kind,
+        kindText: t(locale, `kind.${p.kind}`),
+        art: artUrl(p.id) ?? `/api/place/${p.id}.svg?size=160`,
+        here: world.charactersAt(p.id).length,
+      }));
+    const people2 = [...d.people]
+      .filter((id2) => id2 !== me3.id)
+      .map((id2) => world.character(id2))
+      .filter((c): c is NonNullable<typeof c> => Boolean(c && c.alive))
+      .map((c) => {
+        const rel = getRelationship(world.db, me3.id, c.id);
+        const bond = bondBetween(world.db, me3.id, c.id);
+        return {
+          id: c.id, name: c.name,
+          portrait: artUrl(c.id) ?? `/api/portrait/${c.id}.svg?size=112`,
+          impression: t(locale, impressionKey(rel, bond && bond.publicKnowledge ? bond.kind : null)),
+        };
+      });
+    return json(res, 200, {
+      title: t(locale, 'known.title'),
+      placesHead: t(locale, 'known.places'),
+      peopleHead: t(locale, 'known.people'),
+      places: places2,
+      people: people2,
+    });
   }
 
   if (path === '/api/news') {
@@ -1396,25 +1897,41 @@ function pictureOf(
   // Built from the world graph every time it is asked for, so it can never
   // drift out of step with where things actually are.
   if (path === '/api/map') {
+    // WITHOUT A BODY THERE IS NO MAP.
+    //
+    // This route never checked, and `known` below opened with `!disco` - which
+    // is true for a caller who has no character, so every place reported
+    // itself as discovered. An anonymous GET came back with all nineteen
+    // places named and thirty-six inhabitants listed by id, name and exactly
+    // where each of them was standing. That is a larger hole than `/api/why`
+    // ever was, and it is the one that hands a stranger the character ids the
+    // rest of this adapter assumes they do not have.
     const me = resolveCharacter(world, accounts, token);
+    if (!me) return json(res, 401, { error: 'not_embodied' });
     const places = world.places();
     const byRegion: Record<string, { x: number; y: number }[]> = {};
     // What has already been drawn, so anything unplaced can step around it
     // rather than landing on top of it.
     const drawn: { x: number; y: number }[] = [];
+    // Every placed point by id, for the roads below: a road needs to know
+    // where both of its ends stand, and who stands near its middle.
+    const at$: Record<string, { x: number; y: number }> = {};
 
     // WHAT YOU HAVE NOT WALKED TO, THE MAP DOES NOT HAND YOU. Undiscovered
     // places send only a direction label ("cesta do města"), no name, no
     // faces, no shelf - the road is real, the knowledge is earned.
-    const disco = me ? discoveredBy(world, me.id).places : null;
+    // No `me ? … : null` here any more: a nullable discovery set is exactly
+    // what let `known` fall open above, and there is always a `me` now.
+    const disco = discoveredBy(world, me.id).places;
     const nodes = places.map((p) => {
       const neighbours = world.exits(p.id).map((e) => e.placeId);
       const at = pointFor(p, neighbours, drawn);
       drawn.push(at);
+      at$[p.id] = at;
       (byRegion[p.region] ??= []).push(at);
       const here = world.charactersAt(p.id);
       const route = me ? world.pathTo(me.placeId, p.id) : null;
-      const known = !disco || disco.has(p.id) || (me && me.placeId === p.id);
+      const known = disco.has(p.id) || me.placeId === p.id;
       if (!known) {
         const hintKey = p.region !== (me ? world.place(me.placeId)?.region : 'village')
           ? 'map.roadToTown'
@@ -1486,23 +2003,48 @@ function pictureOf(
       };
     });
 
-    // Roads, drawn once each rather than twice.
+    // Roads, drawn once each rather than twice. Each carries its own gentle
+    // bow (a straight line is a diagram, a road is a road) and knows whether
+    // it is a main road - one that touches the square, the hub everything
+    // hangs off - so the client can give it the width it has earned.
     const seen = new Set<string>();
-    const roads: { from: string; to: string; phases: number; crosses: boolean }[] = [];
+    const roads: {
+      from: string; to: string; phases: number; crosses: boolean;
+      bend: number; main: boolean;
+    }[] = [];
     for (const p of places) {
       for (const e of world.exits(p.id)) {
         const key = [p.id, e.placeId].sort().join('|');
         if (seen.has(key)) continue;
         seen.add(key);
         const other = world.place(e.placeId);
+        const a = at$[p.id];
+        const b = at$[e.placeId];
+        const bystanders = places
+          .filter((q) => q.id !== p.id && q.id !== e.placeId)
+          .map((q) => at$[q.id]);
         roads.push({
           from: p.id,
           to: e.placeId,
           phases: e.phases,
           crosses: Boolean(other && other.region !== p.region),
+          bend: a && b ? Math.round(bendFor(a, b, bystanders, key) * 100) / 100 : 0,
+          main: p.id === 'pl_square' || e.placeId === 'pl_square',
         });
       }
     }
+
+    // The soft painted patches of country under the roads - the fields, the
+    // woods, the built core, the town away in its corner. Membership follows
+    // what a place IS, so the patches hold still while discovery fills them
+    // in; the client grows an organic shape around each cluster of points.
+    const zonePts: Record<string, { x: number; y: number }[]> = {};
+    for (const p of places) (zonePts[zoneOf(p)] ??= []).push(at$[p.id]);
+    const zones = Object.entries(zonePts).map(([id, pts]) => ({
+      id,
+      label: t(locale, `zone.${id}`) === `zone.${id}` ? id : t(locale, `zone.${id}`),
+      points: pts,
+    }));
 
     return json(res, 200, {
       you: me ? { id: me.id, at: me.placeId, busyUntilTick: me.busyUntilTick } : null,
@@ -1510,6 +2052,7 @@ function pictureOf(
       time: world.time(),
       nodes,
       roads,
+      zones,
       regions: Object.entries(byRegion).map(([id, pts]) => ({
         id,
         label: t(locale, `region.${id}`) === `region.${id}` ? (REGION_LABEL[id] ?? id) : t(locale, `region.${id}`),
@@ -1743,15 +2286,48 @@ function pictureOf(
   }
 
   // --- why did this happen -------------------------------------------------
+  //
+  // AN OPEN DOOR ONTO THE TRUTH LOG, until 2026-09-01. There was no session
+  // check and no filter, and event ids run in sequence - so a stranger with a
+  // loop and `?event=ev_000fs` read the private life of the whole village:
+  // what people ate, where they rested, who conceived a child, and the causal
+  // chain behind each of it. Causality is answered to a CHARACTER now, and
+  // only about what that character could have witnessed.
   if (path === '/api/why') {
+    // The administrator reads the tables the world runs on, here as on
+    // /admin.html: the belief wall exists to keep MINDS IN THE WORLD honest,
+    // and the operator is not one of them (docs/admin.md).
+    const admin = Boolean(adminAccount(accounts, token));
+    const me = admin ? null : resolveCharacter(world, accounts, token);
+    if (!admin && !me) return json(res, 401, { error: 'not_embodied' });
+
     const id = url.searchParams.get('event') ?? '';
     const ev = world.event(id);
-    if (!ev) return json(res, 404, { error: 'no such event' });
-    const chain = world.why(id);
+    const seen = me ? discoveredBy(world, me.id).places : undefined;
+    // The same answer for "not yours to see" as for "never happened". Anything
+    // else - a different code, a different shape, a different silence - turns
+    // the id space back into the oracle it just stopped being.
+    if (!ev || (me && !canPerceive(world, me.id, ev, seen))) {
+      return json(res, 404, { error: 'no such event' });
+    }
+    // THE CHAIN STOPS AT THE FIRST THING YOU CANNOT SEE, rather than closing
+    // over the gap. `world.why` returns a flat walk with no parent links, so
+    // dropping single nodes would leave a cause at depth two attributed to an
+    // edge whose depth-one parent had been removed - a story with a hole in it
+    // presented as a story without one. Truncating is the honest shape: we can
+    // trace it back this far and no further, which is the same answer
+    // ADR-0001 gives when no edge was recorded at all.
+    const walk = world.why(id);
+    const blind = me
+      ? walk.filter((c) => !canPerceive(world, me.id, c.event, seen)).map((c) => c.depth)
+      : [];
+    const floor = blind.length ? Math.min(...blind) : Infinity;
+    const chain = walk.filter((c) => c.depth < floor);
     json(res, 200, {
       event: { id: ev.id, tick: ev.tick, type: ev.type, text: render(locale, ev.textKey, ev.textParams) },
       // An empty chain is an honest answer. The world does not invent a story
-      // when no causal edge was recorded.
+      // when no causal edge was recorded - and a cause the asker could not have
+      // witnessed is, to them, exactly such an absence.
       causes: chain.map((c) => ({
         id: c.event.id, tick: c.event.tick, kind: c.kind, depth: c.depth,
         text: render(locale, c.event.textKey, c.event.textParams),
@@ -1761,33 +2337,110 @@ function pictureOf(
   }
 
   // --- live stream ---------------------------------------------------------
+  //
+  // THE FIREHOSE IS CLOSED. Any anonymous socket used to be added to `clients`
+  // and then handed every event of every tick, private ones included - an
+  // idle listener collected six of them in three ticks. A stream is perception
+  // like any other: it belongs to somebody, and it carries only what that
+  // somebody could have seen. The filtering itself lives in `broadcast`.
   if (path === '/api/stream') {
+    const streamToken = token || cookieToken(req);
+    const account = accountForSession(accounts, streamToken);
+    const owner = account
+      ? `acc:${account.id}`
+      : world.characterByToken(streamToken)
+        ? `ctl:${streamToken}`
+        : null;
+    if (!owner) return json(res, 401, { error: 'not_signed_in' });
+    // The greedy owner is refused first. Checking the global ceiling ahead of
+    // the per-owner one would let sixteen accounts fill all sixty-four slots
+    // and then turn away every other player with a 503 - the cap protecting
+    // the process would be doing the attacking.
+    let mine = 0;
+    for (const c of clients) if (c.owner === owner) mine++;
+    if (mine >= MAX_STREAMS_PER_OWNER) return json(res, 429, { error: 'too_many_streams' });
+    if (clients.size >= MAX_STREAMS) return json(res, 503, { error: 'too_many_streams' });
+
     res.writeHead(200, {
       'content-type': 'text/event-stream',
       'cache-control': 'no-cache',
       connection: 'keep-alive',
     });
     res.write(': connected\n\n');
-    const client: Client = { res, locale };
+    const client: Client = { res, locale, token: streamToken, owner };
     clients.add(client);
-    req.on('close', () => clients.delete(client));
+    // A world at a real pace goes an hour between phases. Without a word down
+    // the wire in all that time, a proxy or a phone's radio quietly drops the
+    // socket and the player stops being told anything. A comment costs nothing
+    // and is ignored by every SSE reader.
+    const beat = setInterval(() => {
+      try {
+        res.write(': .\n\n');
+      } catch {
+        /* the socket has gone; the close handler below will tidy up */
+      }
+    }, STREAM_KEEPALIVE_MS);
+    const drop = () => {
+      clearInterval(beat);
+      clients.delete(client);
+    };
+    req.on('close', drop);
+    res.on('close', drop);
     return;
   }
 
   json(res, 404, { error: 'no such endpoint' });
 }
 
-function broadcast(world: World, report: TickReport): void {
+/**
+ * ONE TICK, A DIFFERENT LETTER FOR EVERY READER.
+ *
+ * This used to select by tick alone and post the identical bundle to every
+ * open socket, which meant the stream was a second, unguarded copy of the
+ * event log - it did not matter what perception withheld if the same rows went
+ * out over the wire a moment later. Every event is now weighed against the
+ * particular character on the far end of each socket.
+ *
+ * Who that character is is resolved per tick rather than at connect time, so a
+ * player who takes a body while listening starts receiving without reopening
+ * the stream; a session that has signed out resolves to nobody and receives
+ * the beat of the clock and nothing else.
+ */
+function broadcast(world: World, accounts: DB, report: TickReport): void {
   if (clients.size === 0) return;
-  const fresh = all<{ id: string; text_key: string; text_params: string; salience: number; type: string }>(
+  const fresh = all<{
+    id: string; text_key: string; text_params: string; salience: number; type: string;
+    place_id: string | null; actor_id: string | null; target_id: string | null; visibility: string;
+  }>(
     world.db,
-    'SELECT id, text_key, text_params, salience, type FROM events WHERE tick = ? ORDER BY salience DESC LIMIT 25',
+    // WIDE FIRST, THEN NARROW. The cap used to be applied here, before any
+    // filtering - so on a loud tick the twenty-five loudest events were chosen
+    // for the whole village and a player's own quiet deeds (eating, resting,
+    // a shift of work: salience around 0.2) never made the cut. The reader
+    // ended up with public news they already had. Take the tick, weigh it per
+    // viewer, and cap what is left.
+    `SELECT id, text_key, text_params, salience, type, place_id, actor_id, target_id, visibility
+       FROM events WHERE tick = ? ORDER BY salience DESC LIMIT 400`,
     report.tick,
   );
+  // Several tabs belong to one person; walk their discovered places once.
+  const discovered = new Map<string, Set<string>>();
   for (const c of clients) {
+    const me = resolveCharacter(world, accounts, c.token);
+    let visible: typeof fresh = [];
+    if (me) {
+      let places = discovered.get(me.id);
+      if (!places) {
+        places = discoveredBy(world, me.id).places;
+        discovered.set(me.id, places);
+      }
+      visible = fresh
+        .filter((e) => canPerceive(world, me.id, perceivableRow(e), places))
+        .slice(0, PER_TICK_EVENTS);
+    }
     const payload = {
       ...report,
-      events: fresh.map((e) => ({
+      events: visible.map((e) => ({
         id: e.id,
         type: e.type,
         salience: e.salience,
