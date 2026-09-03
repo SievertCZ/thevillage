@@ -502,6 +502,13 @@ export function seedVillage(
   price('pl_granary', 'grain', 2.0);
   price('pl_cafe', 'ale', 3.0);
   price('pl_cafe', 'bread', 5.0);
+  // MEAT HAS A PRICE. It did not, and the world could slaughter but never
+  // trade: a thousand portions - three thousand day-meals - sat with two
+  // farmers while seventeen of thirty-four starved, because `sell` refuses a
+  // good with no row and a native mind prices only what has one. Decided by
+  // the owner 2026-09-03. The café is where a portion is bought and eaten;
+  // dearer than bread per day, as the reference says it should be.
+  price('pl_cafe', 'meat', 2.6);
   price('pl_forest', 'wood', 1.5);
   // Town prices differ from village prices, which is the entire reason to make
   // the journey - and the seed of a trade in grain that nobody has run yet.
@@ -512,6 +519,7 @@ export function seedVillage(
   price('pl_town', 'flour', 9.0);
   price('pl_town', 'iron', 5.0);
   price('pl_town', 'tools', 9.0);
+  price('pl_town', 'meat', 3.4);
 
   // --- pre-existing history: conditions, not a plot -----------------------
 

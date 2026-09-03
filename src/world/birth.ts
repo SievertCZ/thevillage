@@ -34,7 +34,8 @@ import type { DB } from '../core/db.ts';
 import { all, one, run } from '../core/db.ts';
 import type { Gender, ID } from '../core/types.ts';
 import type { Rng } from '../core/util.ts';
-import { DAYS_PER_YEAR } from '../core/types.ts';
+import { DAYS_PER_YEAR, MOTIVATIONS } from '../core/types.ts';
+import type { Motivation } from '../core/types.ts';
 import { PHASES_PER_YEAR } from './seasons.ts';
 
 /** Nine months of a year that is 88 phases long. */
@@ -298,6 +299,7 @@ export function bearChild(
     id: string;
     name: string;
     gender: Gender;
+    attractedTo: Gender[];
     placeId: ID;
     motherId: ID;
     fatherId: ID | null;
@@ -317,7 +319,7 @@ export function bearChild(
         alive, place_id, coin, office, motivation, needs, risk_aversion, busy_until_tick, busy_with,
         intent_quota, standing, visual_identity_id, controller_token, steward_mode, age_years,
         food_days, condition)
-     VALUES (?, ?, NULL, 'native', 3, ?, ?, ?, '[]', NULL, 0,
+     VALUES (?, ?, NULL, 'native', 3, ?, ?, ?, ?, NULL, 0,
         1, ?, 0, 'none', ?, ?, 0.5, 0, NULL,
         12, 0.5, NULL, NULL, 0, 0,
         2, 0.5)`,
@@ -326,11 +328,60 @@ export function bearChild(
     args.natureId,
     args.sensitivities,
     args.gender,
+    JSON.stringify(args.attractedTo),
     args.placeId,
     args.motivation,
     args.needs,
   );
   return args.id;
+}
+
+/**
+ * WHOM A CHILD WILL ONE DAY BE DRAWN TO.
+ *
+ * Written at birth, like a nature: an initial condition, not a destiny, and
+ * not inherited. It has to be written SOMEWHERE, because `bearChild` used to
+ * store `'[]'` and nothing ever wrote the column again - so every child born
+ * in the village was `bond.block.notDrawn` to everybody for life, and a third
+ * generation was impossible by construction. The mix is roughly the seed's.
+ */
+export function drawAttraction(gender: Gender, rng: Rng): Gender[] {
+  const other: Gender = gender === 'm' ? 'f' : 'm';
+  const roll = rng.next();
+  if (roll < 0.86) return [other];
+  if (roll < 0.95) return [other, gender];
+  return [gender];
+}
+
+/**
+ * What a newborn wants. The first version of this wrote two keys that are not
+ * motivations at all (`BELONGING`, `SECURITY`), so the next generation had no
+ * drives the decision layer could read. A child keeps itself alive and close
+ * to its kin, and carries one further leaning drawn at random - the seed's
+ * adults each have a shape of their own, and so should theirs.
+ */
+export function newbornMotivation(rng: Rng): Partial<Record<Motivation, number>> {
+  const out: Partial<Record<Motivation, number>> = { SURVIVAL: 0.35, KIN: 0.3, STATUS: 0.15 };
+  const leaning = rng.pick(MOTIVATIONS);
+  out[leaning] = (out[leaning] ?? 0) + 0.2;
+  return out;
+}
+
+/**
+ * The living children these parents already have - so a newborn can be given
+ * its brothers and sisters. `kinOf` reads bonds and nothing else; without a
+ * sibling bond two children of one mother are strangers to the ladder, and
+ * `heirOf` cannot find them either.
+ */
+export function siblingsOf(db: DB, motherId: ID, fatherId: ID | null, except: ID): ID[] {
+  const rows = all<{ id: string }>(
+    db,
+    `SELECT DISTINCT c.id FROM bonds b JOIN characters c ON c.id = b.b_id
+      WHERE b.kind = 'parent' AND b.until IS NULL AND c.alive = 1 AND c.id != ?
+        AND (b.a_id = ? OR (? IS NOT NULL AND b.a_id = ?))`,
+    except, motherId, fatherId, fatherId,
+  );
+  return rows.map((r) => r.id);
 }
 
 /** Take somebody out of the world, with a cause on the record. */

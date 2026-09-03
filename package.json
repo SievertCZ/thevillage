@@ -12,7 +12,12 @@
     "run:days": "node --no-warnings src/run.ts",
     "metrics": "node --no-warnings src/metrics/report.ts",
     "fresh": "node --no-warnings src/run.ts --fresh --days 7",
-    "test": "node --no-warnings --test test/*.test.ts"
+    "test": "node --no-warnings --test test/*.test.ts",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "century": "node --no-warnings scripts/century.ts"
   },
-  "dependencies": {}
+  "devDependencies": {
+    "@types/node": "^26.4.1",
+    "typescript": "^7.0.2"
+  }
 }

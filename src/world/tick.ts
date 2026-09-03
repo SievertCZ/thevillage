@@ -33,7 +33,9 @@ import {
   bearChild,
   birthOutcome,
   due as pregnanciesDue,
-  endLife,
+  drawAttraction,
+  newbornMotivation,
+  siblingsOf,
   keptBy,
   nameChild,
   recordBirth,
@@ -353,7 +355,7 @@ function worldProcesses(world: World): void {
       });
       // The starving rarely leave anything - if they had had coin they would
       // have bought bread - but if they do, somebody gets it.
-      if (left && (left.coin > 0 || left.goods.length > 0)) {
+      if (left && (left.coin > 0 || left.goods.length > 0 || left.places > 0)) {
         const heir = world.character(left.heirId);
         if (heir) {
           world.emit({
@@ -756,12 +758,13 @@ function bornToday(world: World): void {
         id: `ch_${mother.id.slice(3)}_${world.tick}`,
         name,
         gender,
+        attractedTo: drawAttraction(gender, world.rng),
         placeId: mother.placeId,
         motherId: mother.id,
         fatherId: father ? father.id : null,
         natureId: nature.id,
         sensitivities: JSON.stringify(nature.sensitivities),
-        motivation: JSON.stringify({ BELONGING: 0.4, SECURITY: 0.35, KIN: 0.25 }),
+        motivation: JSON.stringify(newbornMotivation(world.rng)),
         needs: JSON.stringify({ hunger: 0.2, belonging: 0.3, rest: 0.2 }),
         tick: world.tick,
       });
@@ -772,6 +775,11 @@ function bornToday(world: World): void {
         if (father) {
           createBond(world.db, `bond_${child}_f`, 'parent', father.id, child, world.tick, {
             strength: 0.8, publicKnowledge: true,
+          });
+        }
+        for (const sib of siblingsOf(world.db, mother.id, father ? father.id : null, child)) {
+          createBond(world.db, `bond_${child}_s_${sib}`, 'sibling', sib, child, world.tick, {
+            strength: 0.7, publicKnowledge: true,
           });
         }
         // LEGITIMACY IS A FACT ABOUT THE PARENTS, NOT ABOUT THE CHILD.
@@ -821,7 +829,10 @@ function bornToday(world: World): void {
 
     // A birth can take the mother, and in a village with no physician it did.
     if (!outcome.motherLives) {
-      endLife(world.db, mother.id, 'childbirth', world.tick);
+      // The same death as any other: the estate passes, the bonds close, the
+      // employment ends. `endLife` did none of that, so a woman who died in
+      // childbirth kept her land, her sacks and her husband for ever.
+      const left = die(world.db, mother.id, world.tick, 'childbirth');
       world.emit({
         type: 'Died',
         placeId: mother.placeId,
@@ -831,6 +842,22 @@ function bornToday(world: World): void {
         textKey: 'ev.diedInChildbirth',
         textParams: { actor: mother.name },
       });
+      if (left && (left.coin > 0 || left.goods.length > 0 || left.places > 0)) {
+        const heir = world.character(left.heirId);
+        if (heir) {
+          world.emit({
+            type: 'Inherited',
+            placeId: null,
+            actorId: left.heirId,
+            targetId: mother.id,
+            visibility: 'public',
+            salience: 0.4,
+            process: true,
+            textKey: 'ev.inherited',
+            textParams: { actor: heir.name, target: mother.name, coin: Math.round(left.coin) },
+          });
+        }
+      }
     }
   }
 }

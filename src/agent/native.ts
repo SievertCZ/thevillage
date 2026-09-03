@@ -445,6 +445,26 @@ const FOODS: Good[] = (['bread', 'meat', 'ale', 'grain', 'flour'] as Good[]).fil
  * world truth. Being wrong is the point; a refusal at the counter is the world
  * correcting a mistaken belief.
  */
+// TWO VILLAGE-WIDE NUMBERS, READ ONCE A TICK. `livingCharacters()` hydrates
+// every row, and this was called twice per person per tick for two integers
+// that are the same for everybody: 2 312 hydrations a tick at thirty-four
+// people, 180 000 at three hundred - the single largest cost in the scaling
+// audit, and pure waste.
+let hungerMemo: { db: unknown; tick: number; over05: number; over06: number } | null = null;
+function villageHunger(world: World): { over05: number; over06: number } {
+  if (!hungerMemo || hungerMemo.db !== world.db || hungerMemo.tick !== world.tick) {
+    let over05 = 0;
+    let over06 = 0;
+    for (const c of world.livingCharacters()) {
+      const h = c.needs.hunger ?? 0;
+      if (h > 0.5) over05 += 1;
+      if (h > 0.6) over06 += 1;
+    }
+    hungerMemo = { db: world.db, tick: world.tick, over05, over06 };
+  }
+  return hungerMemo;
+}
+
 export function candidates(world: World, self: Character): Candidate[] {
   const out: Candidate[] = [];
   const place = world.place(self.placeId);
@@ -1594,10 +1614,14 @@ export function candidates(world: World, self: Character): Candidate[] {
   {
     const evening = ['dusk', 'night'].includes(world.time().phase);
     if (evening) {
-      const house = world.places().find((pl) => pl.kind === 'brothel');
+      // The house that is HIS - owned or worked at - not the first one in id
+      // order. `found` can raise a second brothel, and with the first one
+      // matched a keeper of the second never came home at dusk.
       const emp = employmentOf(world.db, self.id);
-      const mine = house && (house.ownerId === self.id || (emp && emp.placeId === house.id));
-      if (house && mine && self.placeId !== house.id) {
+      const house = world.places().find(
+        (pl) => pl.kind === 'brothel' && (pl.ownerId === self.id || (emp !== null && emp.placeId === pl.id)),
+      );
+      if (house && self.placeId !== house.id) {
         out.push({
           type: 'move', params: { to: house.id },
           score: 1.15 + pressure(coinNeed) * 0.3,
@@ -2038,15 +2062,12 @@ export function candidates(world: World, self: Character): Candidate[] {
     // spent finding out something they have known all their life.
     const kinship = bondBetween(world.db, self.id, o.id);
     const kin = kinship !== null && ['spouse', 'sibling', 'parent', 'child'].includes(kinship.kind);
-    if (!kin && fam >= 0.3 && o.attractedTo.includes(self.gender) && self.attractedTo.includes(o.gender)) {
-      out.push({
-        type: 'court',
-        params: { to: o.id },
-        score: rel.dims.desire * 1.4 + aff * 0.8 + intimacy * 0.9 - self.riskAversion * 0.4 - 0.35,
-        driver: 'motivation:INTIMACY',
-        targetId: o.id,
-      });
-    }
+    // A second `court` candidate used to stand here, blind to the ladder. It
+    // re-courted every two phases, and each `Courted` reset the clock the kiss
+    // was waiting on - measured fifty courtships and not one kiss. The
+    // ladder-aware candidate above already proposes `court` when it is the
+    // rung that is next; nothing else may.
+    void kin;
 
     // Grudges become acts once they are strong enough to overcome caution.
     if (rel.dims.rivalry > 0.35 || rel.dims.affection < -0.4) {
@@ -2255,9 +2276,7 @@ export function candidates(world: World, self: Character): Candidate[] {
     // treasury, no public works, and no reason for anybody to want money. It
     // is a rare act - once claimed, this branch never fires again for that
     // person - so it can afford to be loud.
-    const hungryVillage = clamp01(
-      world.livingCharacters().filter((c) => (c.needs.hunger ?? 0) > 0.6).length / 10,
-    );
+    const hungryVillage = clamp01(villageHunger(world).over06 / 10);
     out.push({
       type: 'claim_office',
       params: { office },
@@ -2297,7 +2316,7 @@ export function candidates(world: World, self: Character): Candidate[] {
     const keep = 7 + (sells ? 6 : 0);
     const spare = loaves - keep;
     if (self.office !== 'none' && spare >= 2) {
-      const hungryCount = world.livingCharacters().filter((c) => (c.needs.hunger ?? 0) > 0.5).length;
+      const hungryCount = villageHunger(world).over05;
       if (hungryCount > 0) {
         out.push({
           type: 'distribute_relief',

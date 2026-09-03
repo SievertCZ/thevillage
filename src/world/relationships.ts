@@ -1400,9 +1400,14 @@ export const RUNG_RULES: Record<Exclude<Rung, 'none'>, RungRule> = {
     visibility: 'local',
     salience: 0.25,
   },
+  // HOW LONG BETWEEN RUNGS. A phase is an hour of a player's real time, and
+  // the owner, two phases short of a kiss, waited two hours for a courtship
+  // that was going perfectly. Halved on 2026-09-03 at his word: the feelings
+  // each rung asks for are the substance; the wait is only so that nothing
+  // happens twice in one breath.
   court: {
     after: 'flirt',
-    minPhasesSince: 2,
+    minPhasesSince: 1,
     requires: [
       { dim: 'familiarity', min: 0.3 },
       { dim: 'affection', min: 0.15 },
@@ -1414,7 +1419,7 @@ export const RUNG_RULES: Record<Exclude<Rung, 'none'>, RungRule> = {
   },
   kiss: {
     after: 'court',
-    minPhasesSince: 4,
+    minPhasesSince: 2,
     requires: [
       { dim: 'familiarity', min: 0.45 },
       { dim: 'affection', min: 0.35 },
@@ -1427,7 +1432,7 @@ export const RUNG_RULES: Record<Exclude<Rung, 'none'>, RungRule> = {
   },
   intimacy: {
     after: 'kiss',
-    minPhasesSince: 4,
+    minPhasesSince: 2,
     requires: [
       { dim: 'familiarity', min: 0.55 },
       { dim: 'affection', min: 0.45 },
@@ -2422,6 +2427,18 @@ export function maybeConceive(
     tick - GESTATION_PHASES,
   );
   if (carrying && carrying.n > 0) return null;
+  // And not straight after the last one. With the top rung repeating, a couple
+  // rolls for a child every other phase; without this they would have one a
+  // year, every year, which is not a village but a warren. A gestation's
+  // length again, which puts births roughly two world-years apart.
+  const recent = one<{ n: number }>(
+    db,
+    `SELECT COUNT(*) AS n FROM events
+      WHERE type = 'Born' AND actor_id = ? AND tick > ?`,
+    mother.id,
+    tick - GESTATION_PHASES,
+  );
+  if (recent && recent.n > 0) return null;
 
   const youth = clamp01(1 - Math.max(0, mother.age - 32) / 16);
   const health = clamp01(0.4 + (mother.condition + father.condition) * 0.35);
@@ -2481,10 +2498,12 @@ export function nextRung(
     return { offered: null, considered: null, reasonKey: 'bond.block.notDrawn', worldMayAct: false };
   }
   const state = rungState(db, a.id, b.id);
-  const idx = rungOrder(state.reached) + 1;
-  if (idx >= RUNGS.length) {
-    return { offered: null, considered: null, reasonKey: 'bond.block.top', worldMayAct };
-  }
+  // THE TOP RUNG REPEATS. Two people who have been intimate are not finished
+  // with each other; they are a couple. Returning `bond.block.top` here gave
+  // every pair in the world exactly one night, ever - measured at 0.11
+  // children per couple per lifetime against the 2.1 a village needs to
+  // replace itself - and in ten runs on five seeds nobody was ever born.
+  const idx = Math.min(rungOrder(state.reached) + 1, RUNGS.length - 1);
   const next = RUNGS[idx] as Exclude<Rung, 'none'>;
   const rule = RUNG_RULES[next];
   if (rule.after !== 'none' && tick - state.sinceTick < rule.minPhasesSince) {
