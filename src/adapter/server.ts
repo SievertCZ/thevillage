@@ -455,11 +455,10 @@ export function startServer(db: DB, opts: ServerOptions): void {
     }
 
     // --- rendered art, kept locally so a face never depends on a CDN --------
-    // THE ARRIVAL, IN PICTURES. Six plates shown once, after a character is
-    // made and before the village. They live beside the art rather than in
-    // `public/` because they are world content, not client chrome - the same
-    // reason `data/art` is where it is. Numbered only; the captions are painted
-    // into the plates themselves.
+    // THE ARRIVAL, IN PICTURES. Plates shown once, after a character is made
+    // and before the village. They live in `assets/intro/` rather than in
+    // `public/` because they are world content, not client chrome. Numbered
+    // only; the captions are painted into the plates themselves.
     if (url.pathname.startsWith('/intro/')) {
       const name = decodeURIComponent(url.pathname.slice('/intro/'.length));
       // HOW MANY PLATES THERE ARE IS THE SERVER'S BUSINESS, not a number the
