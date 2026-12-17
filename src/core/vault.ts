@@ -79,10 +79,30 @@ export type VaultResult = {
 export function machineKey(env: Record<string, string | undefined> = process.env): string | null {
   const fromEnv = (env.ATLAS_WORKER_TOKEN ?? '').trim();
   if (fromEnv) return fromEnv;
-  const file = join(homedir(), '.atlas', 'worker-token');
-  if (!existsSync(file)) return null;
-  const fromFile = readFileSync(file, 'utf8').trim();
-  return fromFile || null;
+  // An unreadable key (a directory, no permission) is the same as no key:
+  // the world starts without the vault rather than not starting at all.
+  try {
+    const file = join(homedir(), '.atlas', 'worker-token');
+    if (!existsSync(file)) return null;
+    return readFileSync(file, 'utf8').trim() || null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The machine key opens the whole vault, so it only ever travels over https
+ * (plain http is allowed to this machine alone, for a local ATLAS).
+ */
+export function safeVaultBase(raw: string): string | null {
+  try {
+    const u = new URL(raw);
+    const local = u.hostname === 'localhost' || u.hostname === '127.0.0.1' || u.hostname === '[::1]';
+    if (u.protocol === 'https:' || (u.protocol === 'http:' && local)) return raw.replace(/\/$/, '');
+  } catch {
+    // not a URL at all
+  }
+  return null;
 }
 
 /**
@@ -101,7 +121,12 @@ export async function loadVault(options: VaultOptions = {}): Promise<VaultResult
 
   const doFetch = options.fetchImpl ?? fetch;
   const warn = options.warn ?? ((line: string) => console.error(line));
-  const base = (env.ATLAS_BASE_URL || DEFAULT_BASE_URL).replace(/\/$/, '');
+  const base = safeVaultBase(env.ATLAS_BASE_URL || DEFAULT_BASE_URL);
+  if (!base) {
+    warn('  Vault: ATLAS_BASE_URL is not an https address - the machine key stays here, nothing loaded.');
+    result.failed.push(...wanted.map((s) => s.envKey));
+    return result;
+  }
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
 
   await Promise.all(
@@ -111,6 +136,8 @@ export async function loadVault(options: VaultOptions = {}): Promise<VaultResult
           method: 'POST',
           headers: { 'x-worker-token': key, 'content-type': 'application/json' },
           body: JSON.stringify({ provider: s.provider, name: s.name, consumer: `thevillage (${hostname()})` }),
+          // A redirect would carry the machine key to wherever it points.
+          redirect: 'error',
           signal: AbortSignal.timeout(timeoutMs),
         });
         // The vault answers an unknown name with an empty secret rather than

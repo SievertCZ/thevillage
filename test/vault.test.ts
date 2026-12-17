@@ -9,7 +9,7 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { describeVault, loadVault, type VaultSecret } from '../src/core/vault.ts';
+import { describeVault, loadVault, machineKey, safeVaultBase, type VaultSecret } from '../src/core/vault.ts';
 
 const SECRETS: VaultSecret[] = [
   { envKey: 'A_KEY', provider: 'custom', name: 'Project — A_KEY' },
@@ -130,4 +130,33 @@ test('the start-up line carries names only, never a value', async () => {
     assert.equal(text.includes('mk-secret'), false);
   }
   assert.equal(describeVault({ loaded: [], missing: [], failed: [] }), null);
+});
+
+test('the machine key never leaves for a plain-http or malformed address', async () => {
+  for (const bad of ['http://vault.example/api/v1', 'ftp://vault.example', 'not a url']) {
+    const v = fakeVault({ 'Project — A_KEY': { body: { secret: 'aaa' } } });
+    const env: Record<string, string | undefined> = { ATLAS_BASE_URL: bad };
+    const warned: string[] = [];
+    const r = await loadVault({ env, secrets: SECRETS, machineKey: 'mk', fetchImpl: v.fetchImpl, warn: (l) => warned.push(l) });
+    assert.equal(v.calls.length, 0, bad);
+    assert.equal(env.A_KEY, undefined);
+    assert.deepEqual(r.failed.sort(), ['A_KEY', 'B_KEY']);
+    assert.equal(warned.length, 1);
+  }
+  assert.equal(safeVaultBase('https://atlas.noir.how/api/v1/'), 'https://atlas.noir.how/api/v1');
+  assert.equal(safeVaultBase('http://127.0.0.1:3000/api/v1'), 'http://127.0.0.1:3000/api/v1');
+});
+
+test('redirects are refused, so the machine key cannot be forwarded', async () => {
+  let seen: RequestInit | undefined;
+  const fetchImpl = (async (_u: string | URL | Request, init?: RequestInit) => {
+    seen = init;
+    return new Response(JSON.stringify({ secret: 'aaa' }));
+  }) as typeof fetch;
+  await loadVault({ env: {}, secrets: [SECRETS[0]], machineKey: 'mk', fetchImpl });
+  assert.equal(seen?.redirect, 'error');
+});
+
+test('the machine key is read from the environment first, trimmed', () => {
+  assert.equal(machineKey({ ATLAS_WORKER_TOKEN: '  abc \n' }), 'abc');
 });
