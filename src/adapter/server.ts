@@ -83,8 +83,17 @@ import { buildContext } from '../visual/context.ts';
 // which arrive percent-encoded and then fail every filesystem check.
 const PUBLIC_DIR = fileURLToPath(new URL('../../public/', import.meta.url));
 
-/** The arrival plates. Beside the art, for the same reason (`visual/render.ts`). */
-const INTRO_DIR = process.env.WORLD_INTRO_DIR || 'data/intro';
+/**
+ * The arrival plates - the story a newcomer is told before the village.
+ *
+ * They are PART OF THE GAME, not of one machine's world: seven painted plates
+ * with their captions burnt in, made once by hand. They used to live in
+ * `data/intro/`, and `data/` is not in the repository - so a fresh clone on a
+ * second computer had a village and no story. They are tracked in
+ * `assets/intro/` now, found relative to this file (not the working directory),
+ * and travel with the code.
+ */
+const INTRO_DIR = process.env.WORLD_INTRO_DIR || fileURLToPath(new URL('../../assets/intro/', import.meta.url));
 
 /**
  * A LISTENER IS SOMEBODY, NOT A SOCKET.
@@ -446,11 +455,10 @@ export function startServer(db: DB, opts: ServerOptions): void {
     }
 
     // --- rendered art, kept locally so a face never depends on a CDN --------
-    // THE ARRIVAL, IN PICTURES. Six plates shown once, after a character is
-    // made and before the village. They live beside the art rather than in
-    // `public/` because they are world content, not client chrome - the same
-    // reason `data/art` is where it is. Numbered only; the captions are painted
-    // into the plates themselves.
+    // THE ARRIVAL, IN PICTURES. Plates shown once, after a character is made
+    // and before the village. They live in `assets/intro/` rather than in
+    // `public/` because they are world content, not client chrome. Numbered
+    // only; the captions are painted into the plates themselves.
     if (url.pathname.startsWith('/intro/')) {
       const name = decodeURIComponent(url.pathname.slice('/intro/'.length));
       // HOW MANY PLATES THERE ARE IS THE SERVER'S BUSINESS, not a number the
