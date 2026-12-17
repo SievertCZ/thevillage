@@ -637,10 +637,10 @@ export function reliefRoll(db: DB, placeId: ID, tick: number, limit = 8): Relief
  */
 export function distributeParishRelief(
   db: DB,
-  args: { placeId: ID; keeperId: ID | null; actorId: ID; office: string; tick: number; cap?: number },
+  args: { placeId: ID; keeperId: ID | null; actorId: ID; office: string; tick: number; cap?: number; limit?: number },
 ): { fed: { characterId: ID; name: string; qty: number }[]; left: number } {
   ensureGranaryTables(db);
-  const roll = reliefRoll(db, args.placeId, args.tick);
+  const roll = reliefRoll(db, args.placeId, args.tick, args.limit ?? 8);
   const fed: { characterId: ID; name: string; qty: number }[] = [];
   let budget = Math.floor(args.cap ?? parishStore(db, args.placeId, 'grain'));
   for (const c of roll) {

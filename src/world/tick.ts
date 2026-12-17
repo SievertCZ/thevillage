@@ -20,20 +20,23 @@ import { sawThat, witnessPlace } from '../agent/beliefs.ts';
 import { suspect as suspectOf } from './crime.ts';
 import { execute, type World } from './engine.ts';
 import { decayFeelings } from './relationships.ts';
-import { employmentDay } from './employment.ts';
-import { ageEveryone, burnADay, conditionDrift, die, theStarving } from './survival.ts';
+import { ageEveryone, ate, burnADay, conditionDrift, die, theStarving } from './survival.ts';
 import { yieldMultiplier } from './estate.ts';
 import { electionDawn } from './elections.ts';
 import { onboardingDawn } from './onboarding.ts';
 import { addToTreasury, treasury } from './estate.ts';
-import { DUES_INTERVAL_DAYS, OFFICE_STIPEND, REFERENCE_PRICE, STIPEND_INTERVAL_DAYS, WEEKLY_DUES } from './wages.ts';
+import { DUES_INTERVAL_DAYS, FOOD_DAYS, OFFICE_STIPEND, REFERENCE_PRICE, STIPEND_INTERVAL_DAYS, WEEKLY_DUES } from './wages.ts';
 import {
   MAINTENANCE_COIN,
   SETTLEMENT_COIN,
+  WORKING_AGE,
   bearChild,
   birthOutcome,
   due as pregnanciesDue,
-  endLife,
+  drawAttraction,
+  newbornMotivation,
+  siblingsOf,
+  keptBy,
   nameChild,
   recordBirth,
   contextOfChild,
@@ -44,7 +47,7 @@ import {
   supportDue,
   surnameFor,
 } from './birth.ts';
-import { distributeParishRelief, looseSpoilage, outOfCommonStore, spoilStored } from './granary.ts';
+import { commonStore, distributeParishRelief, intoCommonStore, looseSpoilage, outOfCommonStore, sacksForTheWinter, spoilStored } from './granary.ts';
 import { livestockDay } from './livestock.ts';
 import { seasonAt, turnTheYear, yearOf } from './seasons.ts';
 import { bondBetween, createBond } from './relationships.ts';
@@ -65,6 +68,21 @@ function totalHeld(world: World, good: string): number {
   );
   return r?.s ?? 0;
 }
+
+/**
+ * THE AGE AT WHICH A PERSON BEGINS TO DECIDE.
+ *
+ * Below it a child is carried, fed and watched; it has wants, and no way to
+ * pursue any of them that the grammar could carry. Three, because that is
+ * roughly when a person can cross a room on an errand of their own and say
+ * what they came for, and both of those are preconditions of every verb in the
+ * world.
+ *
+ * It sits beside `WORKING_AGE` in spirit and would be better beside it in
+ * `birth.ts`, with the rest of what an age means. It is here because that file
+ * belongs to somebody else this round.
+ */
+const MINDED_AGE = 3;
 
 /** Intents submitted through the World Adapter, waiting for the next tick. */
 const pending: ActionIntent[] = [];
@@ -169,6 +187,22 @@ export function tick(world: World): TickReport {
     // Once a day, wants shift with circumstances: a sated need stops
     // motivating, and a starving man thinks of nothing else.
     if (world.tick % 4 === 0) driftMotivation(world, c);
+    // A NEWBORN DOES NOT DECIDE ANYTHING.
+    //
+    // This loop ran cognition for every living native mind with no age filter
+    // at all, and the world duly gave a child born at The Lantern House its
+    // first five phases: rest, rest, walk to the café, speak to Maya Fenn, walk
+    // to the chapel - aged sixteen days. By the twelfth phase it was working a
+    // field. It also walked out of the room it was born in, which is what
+    // `test/birth.test.ts` catches: nobody is born somewhere their mother was
+    // not standing, and a newborn does not follow her about either.
+    //
+    // The needs above still drift, because a metabolism is not a mind: an
+    // infant grows hungry, tired and lonely on the same clock as everybody, and
+    // it can starve, be grieved for and be inherited from. It simply has no
+    // intentions the world can execute. What happens instead is that somebody
+    // feeds it - see `childrenAreFed`.
+    if (c.age < MINDED_AGE) continue;
     const fresh = world.character(c.id);
     if (!fresh || fresh.busyUntilTick > world.tick) continue;
     const intent = decide(world, fresh);
@@ -220,6 +254,7 @@ export function tick(world: World): TickReport {
   // parish actually holds. A man with three days of his own is not a case for
   // relief, and the roll is ordered by who is closest to the end.
   parishFeedsTheHungry(world);
+  parishBuysIn(world);
   spoilEverything(world);
   bornToday(world);
   keepOwed(world);
@@ -272,7 +307,15 @@ function worldProcesses(world: World): void {
     for (const gone of ageEveryone(world.db, world.tick, world.rng)) {
       world.emit({
         type: 'Died',
-        placeId: null,
+        // A DEATH HAPPENS SOMEWHERE, and until now it happened nowhere.
+        //
+        // Eighteen deaths in a sixty-day run - the elected bailiff among them -
+        // carried no place, so not one of them reached the feed of the room the
+        // body was in, not one became the grief card the client already draws,
+        // and the weekly chronicle, which reads by place, dropped every one.
+        // The village never learned that its bailiff was dead. Dying does not
+        // move anybody: the row still says where they were standing.
+        placeId: world.character(gone.id)?.placeId ?? null,
         actorId: gone.id,
         visibility: 'public',
         salience: 0.9,
@@ -288,14 +331,22 @@ function worldProcesses(world: World): void {
   // measured against the end of it.
   if (time.phase === 'dawn' && world.tick > 0) burnADay(world.db);
 
+  // And then the ones who cannot feed themselves are fed, before the world
+  // counts who has run out.
+  if (time.phase === 'dawn' && world.tick > 0) childrenAreFed(world);
+
   // Nobody starves quietly overnight. Seven days from the last meal, checked
   // in the open at dawn, so a death is always something the village saw coming.
   if (time.phase === 'dawn' && world.tick > 0) {
     for (const c of theStarving(world.db, world.tick)) {
+      // Where they were when it caught up with them. Read before the death is
+      // written only because that is the order it happened in; the column
+      // survives either way.
+      const where = world.character(c.id)?.placeId ?? null;
       const left = die(world.db, c.id, world.tick, 'hunger');
       world.emit({
         type: 'Died',
-        placeId: null,
+        placeId: where,
         actorId: c.id,
         visibility: 'public',
         salience: 1,
@@ -305,7 +356,7 @@ function worldProcesses(world: World): void {
       });
       // The starving rarely leave anything - if they had had coin they would
       // have bought bread - but if they do, somebody gets it.
-      if (left && (left.coin > 0 || left.goods.length > 0)) {
+      if (left && (left.coin > 0 || left.goods.length > 0 || left.places > 0)) {
         const heir = world.character(left.heirId);
         if (heir) {
           world.emit({
@@ -378,28 +429,29 @@ function worldProcesses(world: World): void {
     }
   }
 
-  // Wages fall due once a day, whether or not the employer thinks about it.
-  // Without this an owner who simply never acts is never in arrears, and the
-  // whole unpaid-wages spiral is unreachable.
-  if (time.phase === 'dawn' && world.tick > 0) {
-    const day = employmentDay(world.db, world.tick);
-    for (const w of day.wages) {
-      const employer = world.character(w.employment.employerId);
-      const employee = world.character(w.employment.employeeId);
-      if (!employer || !employee) continue;
-      world.emit({
-        type: w.paid ? 'WagesPaid' : 'WagesMissed',
-        placeId: w.employment.placeId,
-        actorId: employer.id,
-        targetId: employee.id,
-        visibility: 'local',
-        salience: w.paid ? 0.15 : 0.45,
-        process: true,
-        textKey: w.paid ? 'ev.wagesPaid' : 'ev.wagesMissed',
-        textParams: { actor: employer.name, target: employee.name, coin: Math.round(w.amount) },
-      });
-    }
-  }
+  // A WAGE IS PAID FOR A SHIFT, AND IT IS PAID ONCE.
+  //
+  // A daily settlement used to run here as well, and the two paths paid the
+  // same morning's work twice: Tovin handed Sefa six coin at dawn and 4.8 again
+  // for the very shift it was meant to cover, on an arrangement written at 5.5.
+  // One employment collected five times in a single day. Coin was not minted -
+  // it came out of the master's purse - but a day's labour cost him four days'
+  // wages, which is not the economy anybody balanced.
+  //
+  // The shift is the authoritative path (`work` and `tend` in engine.ts), for
+  // three reasons. `wages.ts` is written in coin PER SHIFT and every price in
+  // the world is solved backwards from that table, so paying per day was
+  // measuring against a number that does not exist. A shift is also the only
+  // moment the world knows what the work actually was - a day at the forge is
+  // not a day in a field, and a wage in kind can only be paid out of the heap
+  // that was just lifted, which is what feeds a hungry man on a broke master's
+  // land. And it is where the arrears already accrue: an employer who cannot
+  // find the coin still gets his `WagesMissed` and his `unpaid_days`, so the
+  // spiral this block was written for is reachable without it.
+  //
+  // What is genuinely lost is the idle employer who never acts and is never in
+  // arrears. That is now correct rather than missing: nobody worked, so nothing
+  // is owed. An employer who wants to settle up anyway still has `pay_wages`.
 
   // THE SEASON, WHICH UNTIL NOW DID NOT EXIST.
   //
@@ -509,6 +561,46 @@ function worldProcesses(world: World): void {
           });
         }
       }
+    }
+  }
+}
+
+/**
+ * A CHILD EATS FROM THE FAMILY STORE.
+ *
+ * Nothing in this world had ever fed a child. Under-twelves stayed alive by
+ * working fields at eight months old, which is exactly how the missing age gate
+ * stayed invisible for so long: cognition was standing in for a parent. Close
+ * that gate without this and every child born starves inside nine days, and the
+ * village that finally learned to make people would be killing all of them.
+ *
+ * `keptBy` has existed since households did and had never once been called. It
+ * answers precisely the right question - whose larder does this child eat from,
+ * the household first and then any parent outside it - and this is the one
+ * place in the world that needs the answer. Nobody DECIDES to feed their child
+ * any more than anybody decides to give birth; it is what a household IS, so it
+ * is written here beside the harvest and not as a verb.
+ *
+ * It comes out of a real store or it does not happen. A family with nothing
+ * cannot feed anybody, and then the child goes hungry alongside them - which is
+ * the pressure, and the reason the parish keeps a common store at all.
+ */
+function childrenAreFed(world: World): void {
+  // Porridge before ale, for a child.
+  const forAChild: Good[] = ['bread', 'meat', 'grain', 'ale'];
+  for (const child of world.livingCharacters()) {
+    if (child.age >= WORKING_AGE) continue;
+    // A day still in them is a day they do not need feeding.
+    if ((child.foodDays ?? 0) >= 1) continue;
+    for (const keeper of keptBy(world.db, child.id)) {
+      if (keeper === child.id) continue;
+      // A whole unit or nothing: a family that cannot spare a loaf has not got
+      // one to halve, and `ate` books meals whole.
+      const good = forAChild.find((g) => world.stock(keeper, g) >= 1);
+      if (!good) continue;
+      world.addStock(keeper, good, -1);
+      ate(world.db, child.id, good, world.tick);
+      break;
     }
   }
 }
@@ -667,12 +759,13 @@ function bornToday(world: World): void {
         id: `ch_${mother.id.slice(3)}_${world.tick}`,
         name,
         gender,
+        attractedTo: drawAttraction(gender, world.rng),
         placeId: mother.placeId,
         motherId: mother.id,
         fatherId: father ? father.id : null,
         natureId: nature.id,
         sensitivities: JSON.stringify(nature.sensitivities),
-        motivation: JSON.stringify({ BELONGING: 0.4, SECURITY: 0.35, KIN: 0.25 }),
+        motivation: JSON.stringify(newbornMotivation(world.rng)),
         needs: JSON.stringify({ hunger: 0.2, belonging: 0.3, rest: 0.2 }),
         tick: world.tick,
       });
@@ -683,6 +776,11 @@ function bornToday(world: World): void {
         if (father) {
           createBond(world.db, `bond_${child}_f`, 'parent', father.id, child, world.tick, {
             strength: 0.8, publicKnowledge: true,
+          });
+        }
+        for (const sib of siblingsOf(world.db, mother.id, father ? father.id : null, child)) {
+          createBond(world.db, `bond_${child}_s_${sib}`, 'sibling', sib, child, world.tick, {
+            strength: 0.7, publicKnowledge: true,
           });
         }
         // LEGITIMACY IS A FACT ABOUT THE PARENTS, NOT ABOUT THE CHILD.
@@ -732,7 +830,10 @@ function bornToday(world: World): void {
 
     // A birth can take the mother, and in a village with no physician it did.
     if (!outcome.motherLives) {
-      endLife(world.db, mother.id, 'childbirth', world.tick);
+      // The same death as any other: the estate passes, the bonds close, the
+      // employment ends. `endLife` did none of that, so a woman who died in
+      // childbirth kept her land, her sacks and her husband for ever.
+      const left = die(world.db, mother.id, world.tick, 'childbirth');
       world.emit({
         type: 'Died',
         placeId: mother.placeId,
@@ -742,6 +843,22 @@ function bornToday(world: World): void {
         textKey: 'ev.diedInChildbirth',
         textParams: { actor: mother.name },
       });
+      if (left && (left.coin > 0 || left.goods.length > 0 || left.places > 0)) {
+        const heir = world.character(left.heirId);
+        if (heir) {
+          world.emit({
+            type: 'Inherited',
+            placeId: null,
+            actorId: left.heirId,
+            targetId: mother.id,
+            visibility: 'public',
+            salience: 0.4,
+            process: true,
+            textKey: 'ev.inherited',
+            textParams: { actor: heir.name, target: mother.name, coin: Math.round(left.coin) },
+          });
+        }
+      }
     }
   }
 }
@@ -844,20 +961,30 @@ function parishFeedsTheHungry(world: World): void {
 
   // WHAT RELIEF HANDS OUT MUST BE SOMETHING A MOUTH CAN USE.
   //
-  // The dole used to be grain - and grain is not food any more. A starving
-  // man was handed raw wheat and died with it in his bag, fourteen times in
-  // one run, while the store still held three hundred sacks. The parish gives
-  // what can be EATEN first, and grain only when the shelf of edible things is
-  // bare - at which point it is at least something to sell or mill.
+  // The dole used to be grain, and a starving man was handed raw wheat and
+  // died with it in his bag fourteen times in one run while the store still
+  // held three hundred sacks. That was a world in which grain was not food and
+  // the engine's own eat verb refused it - which was half true and half a bug,
+  // and both halves are now closed: porridge is a meal (`FOOD_DAYS.grain`) and
+  // the verb finally serves it.
+  //
+  // The order below stands anyway, and for the better reason. Bread and meat
+  // put two and three days into a man against grain's one, so a parish with a
+  // shelf of loaves and a barn of wheat feeds twice as many people by reaching
+  // for the loaves first. The grain follows immediately, out of the granary.
+  // EVERYBODY WHO IS STARVING, NOT THE EIGHT NEAREST DEATH. Measured on seed
+  // 777: twenty-four people at food_days -3 beside 512 sacks of parish grain,
+  // fed eight at a time, two portions each - the store outlived the village.
+  // Relief is meagre by design; it is not a lottery.
   const starving = all<{ id: string; name: string }>(
     world.db,
-    'SELECT id, name FROM characters WHERE alive = 1 AND food_days < 1 ORDER BY food_days ASC LIMIT 8',
+    'SELECT id, name FROM characters WHERE alive = 1 AND food_days < 1 ORDER BY food_days ASC',
   );
   for (const good of ['bread', 'meat', 'ale'] as Good[]) {
     for (const person of starving) {
       const c = world.character(person.id);
       if (!c || (c.foodDays ?? 0) >= 1) continue;
-      const got = outOfCommonStore(world.db, good, 2, world.tick);
+      const got = outOfCommonStore(world.db, good, 3, world.tick);
       if (got <= 0) break;
       world.addStock(person.id, good, got);
       world.emit({
@@ -876,6 +1003,7 @@ function parishFeedsTheHungry(world: World): void {
       actorId: bailiff.id,
       office: 'bailiff',
       tick: world.tick,
+      limit: 40,
     });
     for (const f of out.fed) {
       world.addStock(f.characterId, 'grain', f.qty);
@@ -890,6 +1018,97 @@ function parishFeedsTheHungry(world: World): void {
         textParams: { actor: bailiff.name, target: f.name, qty: Math.round(f.qty) },
       });
     }
+  }
+}
+
+/**
+ * THE PARISH BUYS IN.
+ *
+ * Measured on seed 777 over six years: 787 of the village's 1 018 coin ended
+ * in the treasury - dues, a levy, and every sack bought out of the common
+ * store - and the only way out of it was a bailiff commissioning a better
+ * chapel. The farmers could not pay wages, the fields went unworked, and
+ * thirty-three people starved with nought in their purses beside a treasury
+ * that could have bought the harvest three times over.
+ *
+ * So the common purse does what a parish purse was for: when the store is
+ * short and the treasury is not, it buys grain from whoever has more than
+ * their own household eats, at the granary's price. The coin goes to the man
+ * with the sacks - who is the man with the field, who pays the hands - and
+ * the grain sits where relief already knows to find it. The bailiff decides
+ * nothing here; this is the parish keeping its own rule, the way relief does
+ * (the owner's instruction, 2026-09-03).
+ */
+function parishBuysIn(world: World): void {
+  if (world.time().phase !== 'dawn') return;
+  const purse = treasury(world.db);
+  const RESERVE = 10;
+  if (purse <= RESERVE) return;
+  const granary = world.places().find((p) => p.kind === 'granary');
+  if (!granary) return;
+  const keeper = one<{ id: string; name: string }>(
+    world.db,
+    `SELECT id, name FROM characters WHERE office = 'bailiff' AND alive = 1
+     UNION ALL
+     SELECT c.id, c.name FROM characters c
+       JOIN places p ON p.owner_id = c.id AND p.kind = 'granary'
+      WHERE c.alive = 1
+     LIMIT 1`,
+  );
+  if (!keeper) return;
+
+  const living = world.livingCharacters();
+  const hungry = living.filter((c) => (c.foodDays ?? 0) < 2).length;
+  // A winter's sacks in the store when the fields are shut; half that in
+  // summer, so the buying happens while there is a harvest to buy.
+  const target = Math.round(sacksForTheWinter(living.length) * (seasonAt(world.tick) === 'winter' ? 1 : 0.5));
+  const stored = commonStore(world.db).reduce((a, r) => a + r.qty * (FOOD_DAYS[r.good] ?? 0), 0);
+  const want = Math.max(0, target - stored) + hungry * 2;
+  if (want < 1) return;
+
+  // The granary's own price, a little above it: a farmer must prefer the
+  // parish to the mill, or nothing moves.
+  const unit = Math.round((world.price(granary.id, 'grain') ?? REFERENCE_PRICE.grain) * 1.1 * 100) / 100;
+  let fund = purse - RESERVE;
+  let left = Math.min(want, 20);
+  // Not from the miller or the baker: their grain is bread next week, and a
+  // parish that outbids the mill for it feeds nobody. Measured: the store
+  // held 512 sacks, the mill had none, and the oven was cold.
+  const sellers = all<{ owner_id: string; qty: number }>(
+    world.db,
+    `SELECT i.owner_id, i.qty FROM inventory i JOIN characters c ON c.id = i.owner_id
+      WHERE i.good = 'grain' AND c.alive = 1 AND i.qty > 0
+        AND c.id NOT IN (SELECT owner_id FROM places WHERE owner_id IS NOT NULL AND kind IN ('mill', 'bakery'))
+      ORDER BY i.qty DESC LIMIT 6`,
+  );
+  for (const s of sellers) {
+    if (left < 1 || fund < unit) break;
+    const seller = world.character(s.owner_id);
+    if (!seller) continue;
+    // What a household keeps back: a fortnight of its own eating, and half
+    // of the rest - the parish is a buyer in the market, not the market.
+    const spare = Math.floor((s.qty - 14) / 2);
+    const qty = Math.min(left, spare, Math.floor(fund / unit));
+    if (qty < 1) continue;
+    const paid = Math.round(qty * unit * 10) / 10;
+    world.addStock(seller.id, 'grain', -qty);
+    world.addCoin(seller.id, paid);
+    addToTreasury(world.db, -paid);
+    intoCommonStore(world.db, granary.id, 'grain', qty, world.tick);
+    fund -= paid;
+    left -= qty;
+    world.emit({
+      type: 'ParishBought',
+      placeId: granary.id,
+      actorId: keeper.id,
+      targetId: seller.id,
+      visibility: 'public',
+      salience: 0.45,
+      process: true,
+      textKey: 'ev.parishBought',
+      textParams: { actor: keeper.name, target: seller.name, qty, coin: Math.round(paid) },
+      payload: { qty, unit, coin: paid },
+    });
   }
 }
 

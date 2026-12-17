@@ -15,49 +15,65 @@ import { hashOf } from './identity.ts';
 
 export type MapPoint = { x: number; y: number };
 
-/** Hand-placed so the village reads as a village. Space is 0..100 both ways. */
+// THE CANVAS IS WIDER THAN IT IS TALL. The client paints 0..100 x 0..100 into
+// a 3:2 frame, so a vertical unit is worth about two thirds of a horizontal
+// one on screen. Every clearance below is judged in that squashed space,
+// because that is the space the eye actually reads.
+const YSQUASH = 0.66;
+
+/**
+ * Hand-placed so the village reads as a village. Space is 0..100 both ways.
+ *
+ * THE PLAT, NOT THE GRAPH. This layout was solved against the real road list
+ * so that NO TWO ROADS CROSS and no road brushes past a place it does not
+ * serve (checked as straight segments in screen space). The composition:
+ *
+ *   - The square is the hub, dead centre, with the well, bakery, chapel and
+ *     row a short step away - the core you can walk in a phase.
+ *   - The fields are the north-west band: pasture above the well, the two
+ *     fields stacked above it, the granary between fields and square, the
+ *     mill out west by its stream. Mill and granary each reach both fields
+ *     and none of those four roads cross - the granary's pair is nested
+ *     inside the mill's.
+ *   - The woods are the south-east: park at the village edge, forest beyond,
+ *     quarry past the forest, and the ridge alone up the east side, reached
+ *     only from the woods and the manor - which is what a retreat is.
+ *   - Meridan is elsewhere and drawn as elsewhere: the far north-east corner,
+ *     one long road out of the square and nothing else touching it.
+ */
 const LAYOUT: Record<string, MapPoint> = {
-  // Laid out to follow the roads that actually exist, so the drawing reads as
-  // a place rather than a graph. The fields sit above the mill and the granary
-  // they feed; the square is the hub everything else hangs off; the woods sit
-  // out past the park. One crossing between the fields is unavoidable - both
-  // feed both - so it is placed where nothing else competes for the space.
-  pl_farm_n: { x: 20, y: 12 },
-  pl_farm_s: { x: 45, y: 10 },
-  pl_mill: { x: 14, y: 33 },
-  pl_granary: { x: 47, y: 31 },
-  pl_bakery: { x: 24, y: 54 },
-  pl_square: { x: 47, y: 55 },
-  pl_cafe: { x: 68, y: 40 },
-  pl_library: { x: 76, y: 60 },
-  pl_row: { x: 25, y: 76 },
-  pl_church: { x: 45, y: 80 },
-  pl_park: { x: 63, y: 78 },
-  pl_forest: { x: 80, y: 88 },
-  // The six added later, hand-placed for the same reason as the rest: six
-  // places tucked at hash angles beside their neighbours overlapped each other
-  // and the map stopped reading as a village at all. Each sits where the roads
-  // that reach it say it should.
-  //
-  // The well is deliberately near the middle of everything. It is the one thing
-  // in the village that everybody needs and nobody owns, so it belongs where
-  // people cross each other on the way to somewhere else.
-  pl_well: { x: 36, y: 44 },
-  pl_pasture: { x: 30, y: 24 },
-  pl_quarry: { x: 93, y: 82 },
+  // The core, ringed around the square.
+  pl_square: { x: 46, y: 52 },
+  pl_well: { x: 37, y: 45 },
+  pl_bakery: { x: 28, y: 56 },
+  pl_church: { x: 35, y: 66 },
+  pl_row: { x: 52, y: 68 },
   // One street back from the square, never on it - which is part of how it
   // works, because going there is a thing you can be seen doing.
-  pl_lantern: { x: 58, y: 66 },
-  // The seat is up and visible; the retreat is out on the edge and reached only
-  // from the woods. Their positions say what they are before anybody clicks.
-  pl_manor: { x: 62, y: 20 },
-  pl_ridge: { x: 90, y: 48 },
+  pl_lantern: { x: 60, y: 74 },
+  pl_cafe: { x: 69, y: 66 },
+  pl_library: { x: 76, y: 58 },
+  // The seat is up and visible on the way out of town; the retreat is out on
+  // the east edge and reached only from the woods and the manor.
+  pl_manor: { x: 64, y: 43 },
+  pl_ridge: { x: 90, y: 44 },
+  // The working north-west: granary between the fields and the square that
+  // eats from it, mill out west, fields stacked at the top of the map.
+  pl_granary: { x: 44, y: 32 },
+  pl_mill: { x: 16, y: 44 },
+  pl_pasture: { x: 33, y: 32 },
+  pl_farm_n: { x: 30, y: 21 },
+  pl_farm_s: { x: 30, y: 9 },
+  // The green south-east.
+  pl_park: { x: 49, y: 80 },
+  pl_forest: { x: 74, y: 85 },
+  pl_quarry: { x: 88, y: 74 },
   // Elsewhere, and drawn as elsewhere: across a gap, off in its own corner.
-  pl_town: { x: 91, y: 13 },
+  pl_town: { x: 90, y: 12 },
 };
 
 /** How close two places may be drawn before they read as one smudge. */
-const CLEARANCE = 11;
+const CLEARANCE = 8;
 
 /**
  * Where to draw a place. Known places sit where they were put; anything founded
@@ -82,11 +98,11 @@ export function pointFor(place: Place, neighbours: string[], taken: MapPoint[] =
     const angle = (((h % 360) + step * 37) * Math.PI) / 180;
     const radius = 10 + (h % 4) + Math.floor(step / 8) * 5;
     const at = {
-      x: Math.max(4, Math.min(96, Math.round((base.x + Math.cos(angle) * radius) * 10) / 10)),
-      y: Math.max(6, Math.min(94, Math.round((base.y + Math.sin(angle) * radius) * 10) / 10)),
+      x: Math.max(6, Math.min(94, Math.round((base.x + Math.cos(angle) * radius) * 10) / 10)),
+      y: Math.max(8, Math.min(92, Math.round((base.y + (Math.sin(angle) * radius) / YSQUASH) * 10) / 10)),
     };
     const clear = occupied.every(
-      (o) => Math.hypot(o.x - at.x, o.y - at.y) >= CLEARANCE,
+      (o) => Math.hypot(o.x - at.x, (o.y - at.y) * YSQUASH) >= CLEARANCE,
     );
     if (clear) return at;
   }
@@ -94,9 +110,55 @@ export function pointFor(place: Place, neighbours: string[], taken: MapPoint[] =
   // beats an invisible place.
   const angle = ((h % 360) * Math.PI) / 180;
   return {
-    x: Math.max(4, Math.min(96, Math.round((base.x + Math.cos(angle) * 12) * 10) / 10)),
-    y: Math.max(6, Math.min(94, Math.round((base.y + Math.sin(angle) * 12) * 10) / 10)),
+    x: Math.max(6, Math.min(94, Math.round((base.x + Math.cos(angle) * 12) * 10) / 10)),
+    y: Math.max(8, Math.min(92, Math.round((base.y + Math.sin(angle) * 12) * 10) / 10)),
   };
+}
+
+/**
+ * Which patch of country a place belongs to, for the soft painted areas under
+ * the roads. Decided by what the place IS, never by what the viewer has seen,
+ * so the areas hold still while discovery fills them in.
+ */
+export function zoneOf(place: Pick<Place, 'kind' | 'region'>): 'town' | 'fields' | 'woods' | 'core' {
+  if (place.region === 'town') return 'town';
+  if (['farm', 'pasture', 'mill', 'granary'].includes(place.kind)) return 'fields';
+  if (['forest', 'quarry', 'retreat'].includes(place.kind)) return 'woods';
+  return 'core';
+}
+
+/**
+ * How much a road should bow, and to which side. A straight line reads as a
+ * diagram; a road bows a little, the way a cart actually goes. The bow is
+ * deterministic (same world, same map) and it leans AWAY from whichever place
+ * stands nearest the road's midpoint, so a curve never grazes a house the
+ * road was never meant to visit.
+ *
+ * Returned in map units, signed: positive bows to the left of a->b in screen
+ * space.
+ */
+export function bendFor(a: MapPoint, b: MapPoint, others: MapPoint[], key: string): number {
+  const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+  const vx = b.x - a.x;
+  const vy = (b.y - a.y) * YSQUASH;
+  const len = Math.hypot(vx, vy) || 1;
+  // Which side of the road is the nearest bystander on, and how near?
+  let side = 0;
+  let nearest = Infinity;
+  for (const o of others) {
+    const ox = o.x - mid.x;
+    const oy = (o.y - mid.y) * YSQUASH;
+    const d = Math.hypot(ox, oy);
+    if (d < nearest) {
+      nearest = d;
+      side = Math.sign(vx * oy - vy * ox) || 1;
+    }
+  }
+  // A short lane barely bows; a long road wanders more. Never more than a
+  // gentle arc - this is a road, not a river.
+  const wander = Math.min(3.4, 0.9 + len / 22 + (hashOf(key) % 7) / 10);
+  const dodge = nearest < 7 ? Math.min(3.2, 7 - nearest) : 0;
+  return -side * Math.max(wander, dodge);
 }
 
 /** A label for a region, so the map can say where one settlement ends. */

@@ -24,6 +24,12 @@ export function goalsPayload(world: World, me: Character, locale: Locale): Recor
     progress: g.progress,
     done: g.done,
     doneText: g.done ? t(locale, 'goal.done') : null,
+    // The click-open detail: HOW to move it (real verbs of this world) and
+    // WHY it matters (what fulfilment actually changes). No quest rewards -
+    // the roof, the spouse, the full pantry ARE the reward, and these texts
+    // say so out loud (Jan, 2026-08-29).
+    how: t(locale, `goal.how.${g.id}`, g.params),
+    why: t(locale, `goal.why.${g.id}`, g.params),
   }));
   return {
     day: world.time().day,

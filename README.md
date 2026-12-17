@@ -87,6 +87,26 @@ not a limitation to be tuned away: it is what makes travel, work and waiting for
 someone mean anything. Re-pacing an existing world keeps its position in time
 and moves the anchor, so no history is lost.
 
+### Secrets
+
+The keys live in the ATLAS integration vault, not in a file that has to be
+carried from machine to machine. A new computer needs one thing: its own
+machine key in `~/.atlas/worker-token`. At start-up `src/core/vault.ts` asks
+the vault for whatever is missing and puts it into the environment - nothing
+is written to disk.
+
+| Variable | Vault integration |
+|---|---|
+| `WORLD_AUTHOR_TOKEN` | `Living Village — WORLD_AUTHOR_TOKEN` |
+| `FAL_KEY` | `fal.ai (image gen)` |
+| `ANTHROPIC_API_KEY` | `Living Village — ANTHROPIC_API_KEY` (a key of this project's own; unset until it exists) |
+
+A value in the real environment or in a local `.env` always wins. Without a
+machine key, or with `WORLD_VAULT=0`, the vault is never asked and the world
+runs on what it has. The vault being unreachable never stops the world.
+Plain settings (`ATELIER_PROVIDER`, `QWEN_BASE_URL`, ...) are not secrets and
+stay in the environment or `.env`.
+
 ### Pictures
 
 Every inhabitant and every place always has a face, drawn procedurally as a

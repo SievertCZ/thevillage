@@ -193,3 +193,155 @@ Open, with the current measurement:
 - [ ] `claims` and `goals` are defined and typed with no writer, so deception,
       rumour and explicit goal pursuit are design commitments rather than
       running code.
+
+---
+
+## Playability — the translation layer (2026-09-01)
+
+The mechanics underneath are now rich enough. What is left is that a player can
+tell **what is happening, why it is happening, and what they may do about it**.
+This list is about that, not about more simulation. Ordered as the owner ordered
+it on 2026-09-01; five earlier proposals from the same survey shipped that day.
+
+The invariant these serve is **ADR-0017**: *the player should never need to
+understand the verb catalogue to play the game.*
+
+### 1. Progressive disclosure and the reply rail — one thing, not two
+
+The strongest of the five, and the biggest immediate UX gain. Somebody speaks to
+you, does something to you, says something about you — and the game must not
+leave you in front of twenty generic buttons. **The event itself offers two or
+three natural continuations. Not the best move: genuine attitudes.**
+
+    Mara has accused you of theft.
+    This may damage your standing.
+    Confront Mara · Deny it · Let it be
+
+Build it as three levels of one list, not as a separate UX layer:
+
+1. **Contextual replies** — something just happened; two or three relevant reactions.
+2. **Natural conversation** — from what the player knows: ask about a person, work, an event, a place.
+3. **More…** — everything else legal, hidden until asked for.
+
+That removes the present "API debugger with sixteen buttons" feeling entirely.
+
+Where the person is elsewhere, **the reply becomes the journey to them** — so the
+interface never cheats the world's physics. Design the rail from the start so
+`leave_word` (item 5) drops into it without rework.
+
+- [ ] Contextual reply rail on digest / `doneToYou` items
+- [ ] Three-level action list in `openWho()` and the play screen
+- [ ] "Go to them" as the offered reply when co-presence is missing
+
+*Done badly:* a rail that offers the OPTIMAL reply becomes a chore list and the
+player stops choosing. Offer real alternatives, one of them cold.
+
+### 2. `ask_about` as the game's information verb
+
+Almost as important as the rail. If the game is about people, politics, rumour
+and relationships, the player must be able to ask, easily:
+
+    "What do you think of Pell?"   "What do you know about the mill?"
+    "Where might I find work?"     "What are they saying about the election?"
+
+And choose **human names they actually know** — never an internal id. Small
+implementation, dramatic change in how the game feels. `ME.feelings` and
+`/api/known` are already loaded in the client; the handler already answers from
+the asked one's own belief, which is why the answer respects what they know.
+
+- [ ] People/places pickers instead of the free-text `subject` box
+- [ ] Extend the handler to answer about a place and about work
+
+### 3. Talk of the day — an oral layer, not another news panel
+
+Not a feed. You walk into the inn and the innkeeper volunteers:
+
+    "Have you heard what happened at the mill?"
+
+and somebody else says:
+
+    "Don't believe everything you hear. Sela has something personal against Pell."
+
+Public event, claim, character and relationship arriving in one moment. And
+**different people must choose different news**, shaped by what they think
+matters, whom they like or hate, what they themselves know, and what they think
+would interest the listener. That is what turns a digest into village opinion.
+
+- [ ] Per-speaker selection of what is worth telling
+- [ ] Delivery through a present mouth on arrival at a place
+
+### 4. Promises — more important than they look
+
+The engine must **never interpret** *"I promise I will talk the bailiff round
+tomorrow."* It has no idea what the sentence means. But it may authoritatively
+hold the record:
+
+    promise: from Jan, to Marie, what "I will speak to the bailiff.",
+             due_tick …, status open
+
+and **Marie decides** whether she feels you kept it. Two people may judge the
+same act differently, which is far more interesting than OBJECTIVE COMPLETE. If
+you never come and never act, her trust moves not because an engine scored a
+failure, but because **she waited for something that, as she sees it, did not
+happen.**
+
+- [ ] Optional `days` on `promise`, as `lend` has
+- [ ] `promises` table via its own `ensure…Tables`, NOT `contracts`
+- [ ] Both sides see it on the day; the promisee settles it with `respond`
+- [ ] Let an unsettled promise fade like a memory rather than glare for ever
+
+*Done badly:* if the world adjudicates, it is a quest with a fail state, and the
+free-text `what` becomes a lie the engine pretends to parse.
+
+### 5. `leave_word` — last, and worth waiting for
+
+`leave_word { to, via, text }`: a message left with somebody present, delivered
+when that carrier next stands with the target. `messages.deliver_tick` and
+`.delivered` are waiting for it. It is not messaging — **the carrier may forget
+it, delay it, or bend it**, which makes it another social mechanism sitting on
+top of claims and beliefs. A `GRAMMAR_VERSION` bump.
+
+- [ ] `leave_word` verb, carrier delivery, and carrier distortion
+
+### Bigger bets
+
+- [ ] **Standing orders** — a body that keeps living while its mind is away.
+      Survival and economy verbs only, never consent.
+- [ ] **The tally and the dependence graph** — power measured as people, not coin.
+- [ ] **Succession** — an epitaph instead of a 401, and the account continues as
+      the heir, with the estate, the debts and the family's name.
+
+---
+
+## TO DO 2026-09-03
+
+Ordered. The first item is the one the village dies without.
+
+1. [ ] **The treasury pays wages (obecní robota).** Measured after ADR-0018: 1 524 of 1 940
+       coin back in the treasury by year eight, half the village dead of "illness" at
+       `food_days` −3…−5. Coin drains to the common purse faster than the parish buy-in
+       returns it, and when nobody works a field there is nothing to buy. Fix, structural:
+       land with no heir goes to the **parish** (not `NULL`); the parish hires anybody at the
+       customary wage **out of the treasury** to work its own fields and the fields of owners
+       who cannot pay; the harvest goes into the common store, relief comes out of it.
+       One function in `tick.ts` beside `parishBuysIn`, one change in `bequeath`.
+       Acceptance: `scripts/century.ts --years 25` on seeds 777 and 20260827 — alive at year
+       15, births > 0, at least one death of age.
+2. [ ] **Illness should not execute the hungry twice.** `deathChance` adds 0.25 for `hungry`
+       on top of `frail`; a starving man dies of fever at 35 % a week before hunger would take
+       him. Decide whether that is the design; if not, cap the hungry term.
+3. [ ] **300 souls.** `seed/populate.ts`: households from an age pyramid (parents, children,
+       siblings, trades, natures, names via `nameChild`), land at ~0.2 ha a head
+       (8–10 fields, more houses as places), 120 first, then 300. Perf: `rungIndex` full scan
+       (`relationships.ts:707`), `shocks.ts:207`, locality bound by society.
+4. [ ] **`tsc --noEmit`: 116 errors.** `native.ts` 31, `server.ts` 20, `engine.ts` 15;
+       `Observation` lacks `toward`, `underAttack`, `injuries` that the runtime has.
+       Fix in one pass, then gate CI on it.
+5. [ ] **Herd or our proxy, not both.** Herd already has `thevillage → :8787`; drop
+       `dev-proxy80` or document the choice. `dev-proxy80` dies when the upstream restarts.
+6. [ ] **PR #1 merge** (owner) — CodeRabbit round 2 on the later commits unread by choice.
+7. [ ] **ATLAS Channel B token** for thevillage; register ADR-0016/0017/0018 as decisions.
+8. [ ] **§6a steps 1–4** (causal trace, suspicion decay, bare suspicion into the graph,
+       BELIEF → GOAL) — after 1.
+9. [ ] Age pyramid in the seed (34 adults, no children, window closes in year 21).
+10. [ ] `WarNews` through a carrier, `newcomer()`, the 1415 slice — historical-pressure §12.

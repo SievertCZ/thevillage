@@ -198,6 +198,31 @@ type CharSeed = {
  * the granary and her term is nearly up, the priest has standing and no money,
  * the café keeper hears everything, and the farmer is in debt to the miller.
  */
+/**
+ * WHAT A PERSON STARTS WITH, BY STANDING.
+ *
+ * The authored purses were character - the priest poor, the merchant rich -
+ * and they were also the whole money supply: 1 018 coin for thirty-four
+ * people, with the man who owned the biggest field holding eight. He could
+ * not pay a single week of wages before selling a harvest nobody yet had
+ * the coin to buy, so the fields went unworked and the village starved in
+ * its second winter on every seed.
+ *
+ * So a floor by tier - a labourer a week's bread, a householder a month, a
+ * notable a season - and working capital for every place a person owns,
+ * enough to pay one pair of hands through a growing season. The authored
+ * number still wins where it is higher; the merchant stays the merchant.
+ * (The owner's instruction, 2026-09-03: purses by standing, and more coin in
+ * the village than twenty a head.)
+ */
+const PURSE_FLOOR: Record<0 | 1 | 2 | 3, number> = { 0: 3, 1: 14, 2: 35, 3: 70 };
+const WORKING_CAPITAL_PER_PLACE = 60;
+
+export function startingPurse(c: { id: string; tier: 0 | 1 | 2 | 3; coin: number }): number {
+  const owned = PLACE_SEEDS.filter((p) => p.owner === c.id).length;
+  return Math.max(c.coin, PURSE_FLOOR[c.tier]) + owned * WORKING_CAPITAL_PER_PLACE;
+}
+
 const CHARACTERS: CharSeed[] = [
   {
     id: 'ch_orin', nature: 'pragmatic', name: 'Orin Vask', tier: 3, gender: 'm', attractedTo: ['f'], age: 48,
@@ -359,8 +384,13 @@ export function seedVillage(
   ensureGranaryTables(db);
   run(
     db,
+    // `= 100`, not `+ 100`. Every other statement in this seed is idempotent -
+    // `INSERT OR REPLACE` throughout - and this one alone accumulated, so a
+    // second call left the parish with two hundred sacks and a third with three
+    // hundred. The comment above says the parish eats its cushion exactly once;
+    // the SQL said otherwise. Seeding twice must describe the same village.
     `INSERT INTO granary_stores (place_id, owner_id, good, qty, since) VALUES ('pl_granary', 'parish', 'grain', 100, 0)
-       ON CONFLICT(place_id, owner_id, good) DO UPDATE SET qty = qty + 100`,
+       ON CONFLICT(place_id, owner_id, good) DO UPDATE SET qty = 100`,
   );
   // Fills item_types, building_types, recipes and building_levels from the live
   // constants. Until this ran, a fresh world had empty content tables and every
@@ -439,7 +469,7 @@ export function seedVillage(
       j(c.attractedTo),
       c.age,
       c.place,
-      c.coin,
+      startingPurse(c),
       c.office ?? 'none',
       j(motivation),
       j(zeroNeeds()),
@@ -497,6 +527,13 @@ export function seedVillage(
   price('pl_granary', 'grain', 2.0);
   price('pl_cafe', 'ale', 3.0);
   price('pl_cafe', 'bread', 5.0);
+  // MEAT HAS A PRICE. It did not, and the world could slaughter but never
+  // trade: a thousand portions - three thousand day-meals - sat with two
+  // farmers while seventeen of thirty-four starved, because `sell` refuses a
+  // good with no row and a native mind prices only what has one. Decided by
+  // the owner 2026-09-03. The café is where a portion is bought and eaten;
+  // dearer than bread per day, as the reference says it should be.
+  price('pl_cafe', 'meat', 2.6);
   price('pl_forest', 'wood', 1.5);
   // Town prices differ from village prices, which is the entire reason to make
   // the journey - and the seed of a trade in grain that nobody has run yet.
@@ -507,6 +544,7 @@ export function seedVillage(
   price('pl_town', 'flour', 9.0);
   price('pl_town', 'iron', 5.0);
   price('pl_town', 'tools', 9.0);
+  price('pl_town', 'meat', 3.4);
 
   // --- pre-existing history: conditions, not a plot -----------------------
 

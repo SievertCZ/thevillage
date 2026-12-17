@@ -120,6 +120,8 @@ export type ImageContext = {
   /** How far the two of them have actually got: none | flirt | court | kiss | intimacy. */
   rung?: string;
   [k: string]: unknown;
+  /** Company paid for and given, between the viewer and this person. */
+  paidCompany?: boolean;
 };
 
 const MAX_DEPTH = 8;
@@ -452,8 +454,10 @@ export function gateOpen(row: ImageRow, ctx: ImageContext): boolean {
   // Both people adult...
   if (ctx.character?.adult !== true) return false;
   if (ctx.viewerAdult !== true) return false;
-  // ...and the two of them actually reached it, in the world, both willing.
-  if (ctx.rung !== 'intimacy') return false;
+  // ...and the two of them actually got there IN THE WORLD: either the ladder
+  // reached intimacy between them, or company was paid for and given here,
+  // which is the same door by another key and just as real a fact in the log.
+  if (ctx.rung !== 'intimacy' && ctx.paidCompany !== true) return false;
   // ...and you are looking at somebody, not at a list.
   if (!ctx.viewerId || ctx.viewerId === ctx.character?.id) return false;
   return true;

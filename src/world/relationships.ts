@@ -563,6 +563,16 @@ export function applyFeeling(
   causeEventId: ID | null,
   tick: number,
   bondStrength = 0,
+  /**
+   * Whether the two of them were in a room together. Nearly always they were,
+   * which is why this defaults to true. Hearing ABOUT somebody is the
+   * exception: it moves how you feel about a man you may never have met, and
+   * counting it as an encounter would tell the rest of the world you had met
+   * him - the first-meeting memory would never be written, your first real
+   * conversation with him would arrive stale, and the screen would report
+   * three meetings that never happened.
+   */
+  met = true,
 ): Relationship {
   const rel = getRelationship(db, fromId, toId);
   const inertia = 1 - clamp(bondStrength, 0, 0.6) * 0.5;
@@ -577,8 +587,10 @@ export function applyFeeling(
     rel.dims[dim] = clamp(before + d * inertia * Math.max(0.25, headroom), lo, 1);
     if (causeEventId && Math.abs(d) >= 0.05) rel.lastCause[dim] = causeEventId;
   }
-  rel.interactions += 1;
-  rel.lastInteractionTick = tick;
+  if (met) {
+    rel.interactions += 1;
+    rel.lastInteractionTick = tick;
+  }
   rel.updatedTick = tick;
   rel.digest = buildDigest(rel);
   saveRelationship(db, rel);
@@ -1388,9 +1400,14 @@ export const RUNG_RULES: Record<Exclude<Rung, 'none'>, RungRule> = {
     visibility: 'local',
     salience: 0.25,
   },
+  // HOW LONG BETWEEN RUNGS. A phase is an hour of a player's real time, and
+  // the owner, two phases short of a kiss, waited two hours for a courtship
+  // that was going perfectly. Halved on 2026-09-03 at his word: the feelings
+  // each rung asks for are the substance; the wait is only so that nothing
+  // happens twice in one breath.
   court: {
     after: 'flirt',
-    minPhasesSince: 2,
+    minPhasesSince: 1,
     requires: [
       { dim: 'familiarity', min: 0.3 },
       { dim: 'affection', min: 0.15 },
@@ -1402,7 +1419,7 @@ export const RUNG_RULES: Record<Exclude<Rung, 'none'>, RungRule> = {
   },
   kiss: {
     after: 'court',
-    minPhasesSince: 4,
+    minPhasesSince: 2,
     requires: [
       { dim: 'familiarity', min: 0.45 },
       { dim: 'affection', min: 0.35 },
@@ -1415,7 +1432,7 @@ export const RUNG_RULES: Record<Exclude<Rung, 'none'>, RungRule> = {
   },
   intimacy: {
     after: 'kiss',
-    minPhasesSince: 4,
+    minPhasesSince: 2,
     requires: [
       { dim: 'familiarity', min: 0.55 },
       { dim: 'affection', min: 0.45 },
@@ -1738,6 +1755,81 @@ export function applyJealousy(
     tick,
     0,
   );
+}
+
+/**
+ * How badly each kind of thing reflects on the person it is said about. A man
+ * who owes money is not a man who has been in the till, and `works_for` is not
+ * on the list at all: knowing where somebody is employed is not a charge.
+ */
+const ILL_REPUTE: Record<string, number | undefined> = {
+  stole: 0.9,
+  took_bribe: 0.85,
+  skimmed: 0.75,
+  unfaithful: 0.7,
+  lied_to: 0.6,
+};
+
+/**
+ * HEARING IT HAS TO COST SOMETHING.
+ *
+ * A belief could land and change nothing. Learning that the man you have been
+ * trusting has had his hand in the till moved a row in a table and not one
+ * feeling in the village, so information travelled, degraded, was disagreed
+ * about - and nobody did anything about it.
+ *
+ * What moves is the hearer's opinion of the SUBJECT, not of the teller.
+ * Three things size it:
+ *
+ *   what was said       a theft is not a debt (`ILL_REPUTE` above)
+ *   how much MORE of    a thing held at 0.06 moves a feeling by 0.06 of what
+ *   it he now believes  certainty would move it. This is the whole of ADR-0016
+ *                       invariant 3 in one multiplication: he acts on his own
+ *                       credence and never on the truth of the matter, so a
+ *                       rumour at the fourth remove cannot end a friendship
+ *                       and a thing he saw himself can. `gained` and not the
+ *                       whole of it, or the second telling of a story he half
+ *                       believed already would cost the subject twice.
+ *   what he had to lose you cannot be let down by a man you never relied on,
+ *                       so trust and familiarity set the reach
+ *
+ * One direction only, and deliberately NOT through `react`: the subject was
+ * not in the room and learns nothing. `react` hands the other party
+ * familiarity in return, which here would be telling a man he had been talked
+ * about behind his back (I-5). For the same reason the encounter itself is not
+ * recorded (`met = false`) - a feeling moved, nobody met anybody.
+ *
+ * Returns the weight applied, for the record; 0 when nothing moved.
+ */
+export function learnedIllOf(
+  db: DB,
+  hearerId: ID,
+  subjectId: ID,
+  kind: string,
+  gained: number,
+  causeEventId: ID | null,
+  tick: number,
+): number {
+  if (hearerId === subjectId) return 0;
+  const severity = ILL_REPUTE[kind];
+  if (severity === undefined) return 0;
+  const rel = getRelationship(db, hearerId, subjectId);
+  const stake = 0.3 + 0.7 * clamp01(Math.max(0, rel.dims.trust) * 0.7 + rel.dims.familiarity * 0.5);
+  const weight = clamp01(gained) * severity * stake;
+  if (weight < 0.01) return 0;
+  applyFeeling(
+    db,
+    hearerId,
+    subjectId,
+    feelingDelta({ kind: 'betrayed', weight }, BARE, rel),
+    causeEventId,
+    tick,
+    // Zero, for the same reason `applyJealousy` passes zero: inertia protects
+    // a feeling from drifting, never from being told a thing about somebody.
+    0,
+    false,
+  );
+  return Math.round(weight * 1000) / 1000;
 }
 
 /** Everyone the world would call betrayed by these two being together. */
@@ -2335,6 +2427,18 @@ export function maybeConceive(
     tick - GESTATION_PHASES,
   );
   if (carrying && carrying.n > 0) return null;
+  // And not straight after the last one. With the top rung repeating, a couple
+  // rolls for a child every other phase; without this they would have one a
+  // year, every year, which is not a village but a warren. A gestation's
+  // length again, which puts births roughly two world-years apart.
+  const recent = one<{ n: number }>(
+    db,
+    `SELECT COUNT(*) AS n FROM events
+      WHERE type = 'Born' AND actor_id = ? AND tick > ?`,
+    mother.id,
+    tick - GESTATION_PHASES,
+  );
+  if (recent && recent.n > 0) return null;
 
   const youth = clamp01(1 - Math.max(0, mother.age - 32) / 16);
   const health = clamp01(0.4 + (mother.condition + father.condition) * 0.35);
@@ -2367,24 +2471,43 @@ export function nextRung(
   a: Character,
   b: Character,
   tick: number,
-): { offered: Exclude<Rung, 'none'> | null; reasonKey: string; worldMayAct: boolean } {
+): {
+  offered: Exclude<Rung, 'none'> | null;
+  /**
+   * The rung this was ABOUT, offered or not.
+   *
+   * Without it a refusal is anonymous, and the only thing a caller could do
+   * with one was drop it - which is what perception did. A player two phases
+   * short of a kiss was shown no kiss, no reason, and nothing but `flirt`,
+   * the one rung offered unconditionally; so a courtship that was going
+   * perfectly read as one that had stalled. The block is not the problem.
+   * Saying nothing about it is.
+   */
+  considered: Exclude<Rung, 'none'> | null;
+  reasonKey: string;
+  worldMayAct: boolean;
+} {
   const worldMayAct = mayWorldInitiate(a) && mayWorldInitiate(b);
   if (!isAdult(a) || !isAdult(b)) {
-    return { offered: null, reasonKey: 'bond.block.notAdult', worldMayAct: false };
+    return { offered: null, considered: null, reasonKey: 'bond.block.notAdult', worldMayAct: false };
   }
   if (a.id === b.id || kinOf(db, a.id).includes(b.id)) {
-    return { offered: null, reasonKey: 'bond.block.kin', worldMayAct: false };
+    return { offered: null, considered: null, reasonKey: 'bond.block.kin', worldMayAct: false };
   }
   if (!romanticallyCompatible(a, b)) {
-    return { offered: null, reasonKey: 'bond.block.notDrawn', worldMayAct: false };
+    return { offered: null, considered: null, reasonKey: 'bond.block.notDrawn', worldMayAct: false };
   }
   const state = rungState(db, a.id, b.id);
-  const idx = rungOrder(state.reached) + 1;
-  if (idx >= RUNGS.length) return { offered: null, reasonKey: 'bond.block.top', worldMayAct };
+  // THE TOP RUNG REPEATS. Two people who have been intimate are not finished
+  // with each other; they are a couple. Returning `bond.block.top` here gave
+  // every pair in the world exactly one night, ever - measured at 0.11
+  // children per couple per lifetime against the 2.1 a village needs to
+  // replace itself - and in ten runs on five seeds nobody was ever born.
+  const idx = Math.min(rungOrder(state.reached) + 1, RUNGS.length - 1);
   const next = RUNGS[idx] as Exclude<Rung, 'none'>;
   const rule = RUNG_RULES[next];
   if (rule.after !== 'none' && tick - state.sinceTick < rule.minPhasesSince) {
-    return { offered: null, reasonKey: 'bond.block.tooFast', worldMayAct };
+    return { offered: null, considered: next, reasonKey: 'bond.block.tooFast', worldMayAct };
   }
-  return { offered: next, reasonKey: `bond.offer.${next}`, worldMayAct };
+  return { offered: next, considered: next, reasonKey: `bond.offer.${next}`, worldMayAct };
 }

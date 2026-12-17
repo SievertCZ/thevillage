@@ -92,7 +92,7 @@ function namesOutside(db: DB, insideIds: string[]): string[] {
  * register was the world's; only the wording is the muse's. Misses the window?
  * The template stands, and that is fine.
  */
-export async function breatheIntoSpeech(db: DB): Promise<number> {
+export async function breatheIntoSpeech(db: DB, locale: string): Promise<number> {
   if (!qwenConfigured()) return 0;
   const rows = all<{
     id: string; from_id: string; to_id: string; text: string; register: string;
@@ -113,11 +113,13 @@ export async function breatheIntoSpeech(db: DB): Promise<number> {
       db, 'SELECT dims FROM relationships WHERE from_id = ? AND to_id = ?', m.from_id, m.to_id,
     );
     const memories = all<{ text_key: string }>(
-      db, 'SELECT text_key FROM memories WHERE character_id = ? ORDER BY tick DESC LIMIT 3', m.from_id,
+      db, 'SELECT text_key FROM memories WHERE character_id = ? ORDER BY created_tick DESC LIMIT 3', m.from_id,
     ).map((r) => r.text_key).join(', ');
     const material = `${m.speaker} (${m.nature}) říká ${m.listener}: "${m.text}" [tón: ${m.register}; vztah: ${rel?.dims ?? '{}'}; nedávné vzpomínky: ${memories}]`;
     const out = await qwenChat(
-      'Jsi hlas vesničana ve středověké české vesnici. Přepiš zadanou repliku do JEDNÉ přirozené české věty v ústech mluvčího. Zachovej smysl a tón. Žádná jména ani fakta navíc. Odpověz jen tou větou.',
+      locale === 'cs'
+        ? 'Jsi hlas vesničana ve středověké české vesnici. Přepiš zadanou repliku do JEDNÉ přirozené české věty v ústech mluvčího. Zachovej smysl a tón. Žádná jména ani fakta navíc. Odpověz jen tou větou.'
+        : 'You are the voice of a villager in a small medieval village. Rewrite the given line into ONE natural sentence in the speaker\'s own mouth. Keep the meaning and tone. No new names or facts. Answer with the sentence only.',
       material,
       { maxTokens: 80, temperature: 0.9 },
     );

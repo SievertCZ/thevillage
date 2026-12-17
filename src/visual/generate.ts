@@ -10,6 +10,7 @@
 
 import { existsSync, mkdirSync } from 'node:fs';
 import { loadEnv } from '../core/env.ts';
+import { loadSecrets } from '../core/vault.ts';
 import { openDb } from '../core/db.ts';
 import { World } from '../world/engine.ts';
 import { goodPrompt, placePrompt, renderPrompt } from './identity.ts';
@@ -18,6 +19,7 @@ import { ART_DIR, artPath, identityAvailable, providerNote, provider, renderTo }
 import { ensureAnchor } from './identity-record.ts';
 
 loadEnv();
+await loadSecrets();
 
 const args = process.argv.slice(2);
 const flag = (n: string) => args.includes(`--${n}`);

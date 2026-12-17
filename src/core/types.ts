@@ -35,12 +35,22 @@ export type LocalizedText = { key: string; params: Record<string, string | numbe
  */
 export const DAYS_PER_YEAR = 22;
 
+/**
+ * The year the world begins in. One run is a century, 1414-1514 (the owner,
+ * 2026-09-01): Lipany at tick 1 760 is the first great payoff, not the end.
+ * A date on the world is this plus how many years the clock has turned - the
+ * whole calendar, in one line beside the constant it depends on.
+ */
+export const FOUNDING_YEAR_AD = 1414;
+
 export const PHASES = ['dawn', 'noon', 'dusk', 'night'] as const;
 export type Phase = (typeof PHASES)[number];
 
 export type WorldTime = {
   tick: number; // global phase counter since world creation
-  day: number; // 1-based world day
+  day: number; // 1-based world day, counted from the founding and never reset
+  dayOfYear: number; // 1-based day within the current year
+  year: number; // anno Domini
   phase: Phase;
 };
 
@@ -382,6 +392,8 @@ export type Belief = {
   confidence: number;
   source: BeliefSource;
   sourceCharacterId: ID | null;
+  /** Mouths between this belief and whoever saw the thing. 0 = you did. */
+  hops: number;
   updatedTick: number;
 };
 
@@ -391,6 +403,10 @@ export type Claim = {
   propositionId: ID;
   value: number;
   assertedBy: ID;
+  /** Who the speaker had it from. Null when they saw it themselves. */
+  heardFrom: ID | null;
+  /** How sure the speaker was as they said it - not how sure the hearer became. */
+  confidence: number;
   /** True when the speaker asserts something they do not themselves believe. */
   deceptive: boolean;
   hops: number;

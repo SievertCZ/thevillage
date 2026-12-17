@@ -110,6 +110,7 @@ label{font-family:Archivo,Arial,sans-serif;font-size:11px;color:var(--ink3);disp
   <div class="clock" id="clock"></div>
   <button class="quiet link" id="togame" style="display:none">Do hry</button>
   <button class="quiet" id="signout" style="display:none">odhlásit</button>
+  <button class="act" onclick="location.href='/#obs'">Kronika světa</button>
 </header>
 
 <div id="login">
@@ -131,6 +132,7 @@ label{font-family:Archivo,Arial,sans-serif;font-size:11px;color:var(--ink3);disp
   <button data-tab="stavby">Stavby</button>
   <button data-tab="mista">Místa</button>
   <button data-tab="obrazky">Obrázky</button>
+  <button onclick="location.href='/#obs'">Kronika světa</button>
 </nav>
 <main>
 
@@ -654,7 +656,7 @@ async function loadContentList(kind) {
       list.map((r2) => `<tr><td>${esc(r2.id)}</td><td>${esc(r2.mode)}</td><td>${esc(r2.requiresCapability)}</td><td>${esc(JSON.stringify(r2.inputs))}</td><td>${esc(JSON.stringify(r2.outputs))}</td><td>${esc(r2.addedBy)}</td>${actCell(kind + '|' + r2.id)}</tr>`).join('');
   } else if (kind === 'building-types') {
     html = '<tr><th></th><th>id</th><th>udílí</th><th>místa</th><th>mzda</th><th>mýto</th><th>zavedl</th><th></th></tr>' +
-      list.map((b) => `<tr><td>${thumb('pl_' + b.id, b.id)}</td><td>${esc(b.id)}</td><td>${esc(b.capabilities.join(', '))}</td><td class="n">${b.baseWorkSlots}</td><td class="n">${b.shiftWage}</td><td class="n">${b.defaultToll}</td><td>${esc(b.addedBy)}</td>${actCell(kind + '|' + b.id, 'pl_' + b.id, 'place')}</tr>`).join('');
+      list.map((b) => `<tr><td>${thumb('env_' + b.id, b.id)}</td><td>${esc(b.id)}</td><td>${esc(b.capabilities.join(', '))}</td><td class="n">${b.baseWorkSlots}</td><td class="n">${b.shiftWage}</td><td class="n">${b.defaultToll}</td><td>${esc(b.addedBy)}</td>${actCell(kind + '|' + b.id, 'pl_' + b.id, 'place')}</tr>`).join('');
   } else if (kind === 'capabilities') {
     html = '<tr><th>id</th><th>poznámka</th><th>zavedl</th><th></th></tr>' +
       list.map((c) => `<tr><td>${esc(c.id)}</td><td>${esc(c.note)}</td><td>${esc(c.addedBy)}</td>${actCell(kind + '|' + c.id)}</tr>`).join('');

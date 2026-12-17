@@ -45,6 +45,16 @@ export const DAYS_TO_DESPERATION = 5;
 /** The most food anybody can carry inside them. */
 export const MAX_RESERVE = 7;
 
+/**
+ * Hungry enough that food put in the hand never reaches the bag.
+ *
+ * One number, read both by the act (`gift`, which now feeds them) and by the
+ * sentence an onlooker is given for it (`react.giftHungry`, "takes it quickly
+ * and eats"). They were two numbers in two files, and the sentence was the only
+ * one of the pair that ever happened.
+ */
+export const HUNGRY_ENOUGH = 0.55;
+
 /** What a day of eating is worth, by what was eaten. */
 /**
  * What eating something is worth, in days.
@@ -135,7 +145,7 @@ export function theStarving(db: DB, tick: number): { id: ID; name: string; days:
 }
 
 /** What a dead person left, and to whom. */
-export type Bequest = { heirId: ID | null; heirName: string; coin: number; goods: number };
+export type Bequest = { heirId: ID | null; heirName: string; coin: number; goods: number; places: number };
 
 /**
  * Who gets it. The order is the one Jan set: the wife, then the lover, then a
@@ -189,10 +199,16 @@ export function bequeath(db: DB, characterId: ID): Bequest {
     db, 'SELECT good, qty FROM inventory WHERE owner_id = ? AND qty > 0', characterId,
   );
   const heir = heirOf(db, characterId);
+  // LAND PASSES TOO. Coin and sacks were inherited and the mill, the field
+  // and the bakery were not: measured at year twelve, seven of nine owned
+  // places belonged to the dead, and by the end of a century all of them
+  // would. With no heir a place falls vacant, for whoever claims it.
+  const places = all<{ id: string }>(db, 'SELECT id FROM places WHERE owner_id = ?', characterId);
 
   if (coin > 0) run(db, 'UPDATE characters SET coin = 0 WHERE id = ?', characterId);
   if (heir) {
     if (coin > 0) run(db, 'UPDATE characters SET coin = coin + ? WHERE id = ?', coin, heir.id);
+    if (places.length > 0) run(db, 'UPDATE places SET owner_id = ? WHERE owner_id = ?', heir.id, characterId);
     for (const g of goods) {
       run(db, 'UPDATE inventory SET qty = 0 WHERE owner_id = ? AND good = ?', characterId, g.good);
       run(
@@ -220,6 +236,7 @@ export function bequeath(db: DB, characterId: ID): Bequest {
     // With no heir the estate goes to the parish - which is what the
     // constitution already says about the coin, applied to the sacks.
     if (coin > 0) run(db, 'UPDATE world SET treasury = treasury + ? WHERE id = 1', coin);
+    if (places.length > 0) run(db, 'UPDATE places SET owner_id = NULL WHERE owner_id = ?', characterId);
     // Into the COMMON STORE, which is `granary_stores` and nowhere else.
     //
     // This briefly wrote to `inventory` under an owner called 'parish', while
@@ -251,7 +268,7 @@ export function bequeath(db: DB, characterId: ID): Bequest {
     }
   }
 
-  return { heirId: heir?.id ?? null, heirName: heir?.name ?? '', coin, goods: goods.length };
+  return { heirId: heir?.id ?? null, heirName: heir?.name ?? '', coin, goods: goods.length, places: places.length };
 }
 
 /**

@@ -19,6 +19,11 @@
 window.WORLD_STRINGS = {
   en: {
 
+    phasesNext: 'just past the yards (1 step)', phasesNear: 'the near country (2 steps)', phasesFar: 'farther out (3 steps)', phasesEdge: 'at the very edge (4 steps)', noKinds: 'no building types exist yet',
+    goalHow: 'How to move it', goalWhy: 'What it gives you',
+    hastenBtn: 'Pay and be up now',
+    busyResting: 'You are resting', busyWorking: 'You are working', busyArmy: 'You are away with the levy', busyDoing: 'You are in the middle of something',
+    knownTab: 'What you know',
     unknownPlaceHint: 'You have never been there. Only your feet will tell you what it is.',
     makesHere: 'Made here', levelN: 'level {n}',
     nobodyThereNow: 'Nobody is there right now.',
@@ -67,6 +72,7 @@ window.WORLD_STRINGS = {
     phaseDusk: 'dusk',
     phaseNight: 'night',
     dayN: 'day {n}',
+    yearAD: 'A.D. {n}',
     atPhaseOnDay: '{phase}, day {n}',
     nextIn: 'next in',
 
@@ -186,8 +192,14 @@ window.WORLD_STRINGS = {
     awayDays: '{n} {w}',
     awayPhases: '{n} phases of the village went by without you.',
     happenedToYou: 'Happened to you',
+    peopleYouKnow: 'People you know',
     meanwhileVillage: 'Meanwhile in the village',
     stepIntoDay: 'Step into the day',
+
+    // --- the village news (notable vs the hum)
+    villageTalk: 'The village talks',
+    villageNews: 'Village news',
+    smallNews: 'The small news',
 
     // --- what is coming
     whatsComing: 'What is coming',
@@ -278,6 +290,8 @@ window.WORLD_STRINGS = {
     lblNature: 'Nature',
     enterWorld: 'Enter the world',
     lighting: 'The village is being lit…',
+    introSkip: 'Skip',
+    introHint: 'click to go on',
 
     // --- your people & notifications
     yourPeople: 'Your people',
@@ -292,6 +306,11 @@ window.WORLD_STRINGS = {
 
   cs: {
 
+    phasesNext: 'hned za humny (1 krok)', phasesNear: 'blízké okolí (2 kroky)', phasesFar: 'dál v kraji (3 kroky)', phasesEdge: 'na samém kraji (4 kroky)', noKinds: 'nejdřív musí existovat druhy staveb',
+    goalHow: 'Jak na to', goalWhy: 'Co ti to dá',
+    hastenBtn: 'Připlatit a vstát hned',
+    busyResting: 'Odpočíváš', busyWorking: 'Pracuješ', busyArmy: 'Jsi u odvodu', busyDoing: 'Něco právě dokončuješ',
+    knownTab: 'Co znáš',
     unknownPlaceHint: 'Nikdy jsi tam nebyl(a). Co tam je, zjistíš jen nohama.',
     makesHere: 'Co tu vzniká', levelN: 'stupeň {n}',
     nobodyThereNow: 'Nikdo tam teď není.',
@@ -338,6 +357,7 @@ window.WORLD_STRINGS = {
     phaseDusk: 'soumrak',
     phaseNight: 'noc',
     dayN: 'den {n}',
+    yearAD: 'L.P. {n}',
     atPhaseOnDay: '{phase}, den {n}',
     nextIn: 'další za',
 
@@ -448,8 +468,14 @@ window.WORLD_STRINGS = {
     awayDays: '{n} {w}',
     awayPhases: 'Bez tebe uplynulo {n} fází vesnice.',
     happenedToYou: 'Stalo se tobě',
+    peopleYouKnow: 'Lidé, které znáš',
     meanwhileVillage: 'Mezitím ve vsi',
     stepIntoDay: 'Vstoupit do dne',
+
+    // --- vesnické zprávy (co stojí za řeč vs. šum)
+    villageTalk: 'Ves si povídá',
+    villageNews: 'Co je nového ve vsi',
+    smallNews: 'Drobné zprávy',
 
     // --- co přijde
     whatsComing: 'Co přijde',
@@ -540,6 +566,8 @@ window.WORLD_STRINGS = {
     lblNature: 'Povaha',
     enterWorld: 'Vstoupit do světa',
     lighting: 'Vesnice se rozsvěcí…',
+    introSkip: 'Přeskočit',
+    introHint: 'klikni pro další',
 
     // --- tvoji lidé a upozornění
     yourPeople: 'Tvoji lidé',
@@ -893,11 +921,11 @@ window.WORLD_PARAMS = {
     days: 'days', rate: 'per cent', text: 'what you say', register: 'how you say it',
     stance: 'your answer', subject: 'about what', about: 'about what',
     crime: 'what you say they did', what: 'what you promise', contract: 'which debt',
-    office: 'which office', name: 'a name', kind: 'what kind', beast: 'which beast',
+    office: 'which office', name: 'a name', phases: 'how far', kind: 'what kind', beast: 'which beast',
     how: 'how', stock: 'in stock',
   },
   cs: {
-    to: 'komu', target: 'koho', who: 'kdo', from: 'od koho', place: 'místo',
+    kind: 'co postavit', phases: 'jak daleko', to: 'komu', target: 'koho', who: 'kdo', from: 'od koho', place: 'místo',
     good: 'co', qty: 'kolik', coin: 'mincí', price: 'cena', wage: 'denně',
     days: 'dní', rate: 'procent', text: 'co řekneš', register: 'jak to řekneš',
     stance: 'tvoje odpověď', subject: 'na co', about: 'o čem',

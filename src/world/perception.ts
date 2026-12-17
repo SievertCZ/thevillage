@@ -10,7 +10,7 @@
 // a number, and it comes from the OBSERVER's own feelings, not from the target.
 
 import type { DB } from '../core/db.ts';
-import { all } from '../core/db.ts';
+import { all, one } from '../core/db.ts';
 import type {
   BondKind,
   Character,
@@ -21,7 +21,7 @@ import type {
 } from '../core/types.ts';
 import { ACTIONS, getAction } from './grammar.ts';
 import type { World } from './engine.ts';
-import { GATHERABLE, RECIPES } from './engine.ts';
+import { AGE_GATE, GATHERABLE, RECIPES } from './engine.ts';
 import { bondBetween, getRelationship, impressionKey, nextRung } from './relationships.ts';
 import { brawlOf, openInjuries, pendingCall, sizeUp } from './combat.ts';
 import { ensureOnboardingTables } from './onboarding.ts';
@@ -288,6 +288,9 @@ export function observe(world: World, characterId: ID): Observation | null {
       inventory: world.inventory(self.id),
       standing: self.standing,
       busyUntilTick: self.busyUntilTick,
+      // WHAT the busy phase actually is - so the banner can say "Odpočíváš"
+      // instead of a riddle about being unavailable (Jan, 2026-08-29).
+      busyWith: self.busyWith ?? null,
       // Your own wounds, all of them - the hidden ones hurt you just the same.
       injuries: openInjuries(world.db, self.id).map((w) => ({
         kind: `inj.${w.kind}`, healsTick: w.heals_tick, visible: Boolean(w.visible),
@@ -452,7 +455,19 @@ export function availableActions(
   const inv = world.inventory(self.id);
   const contracts = world.contractsOf(self.id);
 
-  const add = (type: string) => {
+  /**
+   * `blockedReasonKey` marks an act that is real, is coming, and cannot be
+   * taken YET - shown so the player can see the shape of what they are in.
+   * An act that is simply not available is still left off entirely: a board
+   * listing everything the grammar can do would be an API surface, not a room.
+   */
+  const add = (type: string, blockedReasonKey?: string) => {
+    // An affordance the engine will refuse is a lie told to the player: the
+    // client draws a button, the button answers `too_young`, and the world
+    // looks broken rather than strict. The age gate lives in the engine as a
+    // precondition; this reads the same table so the two can never drift.
+    const gate = AGE_GATE[type];
+    if (gate !== undefined && self.age < gate) return;
     const d = getAction(type);
     if (d) {
       out.push({
@@ -462,6 +477,7 @@ export function availableActions(
         // Straight off the same table the engine charges from, so the client
         // never has to keep its own copy and watch it drift.
         duration: d.duration,
+        ...(blockedReasonKey ? { blocked: true, blockedReasonKey } : {}),
       });
     }
   };
@@ -515,11 +531,25 @@ export function availableActions(
     // ladder does the deciding; this only decides what is worth SHOWING, and
     // showing a rung that cannot be taken is how the affordance list came to
     // lie in the first place.
+    // One entry per verb across everybody present. An offered rung with one
+    // person beats a waiting rung with another: the de-duplication at the end
+    // keeps the FIRST entry, and when that was the greyed one the client
+    // disabled a kiss that was there for the taking.
+    const rungs = new Map<string, string | null>();
     for (const o of others) {
       const step = nextRung(world.db, self, o, world.tick);
-      if (!step.offered || step.offered === 'flirt') continue;
-      add(step.offered === 'intimacy' ? 'lie_with' : step.offered);
+      const rung = step.offered ?? step.considered;
+      if (!rung || rung === 'flirt') continue;
+      const verb = rung === 'intimacy' ? 'lie_with' : rung;
+      // A rung that is only WAITING is shown, greyed, with the reason. Dropping
+      // it told a player at the top of a courtship exactly what it told one who
+      // had never spoken to her: nothing, and `flirt`. Waiting two phases is a
+      // fact about the world and belongs on the board; being refused outright
+      // still shows nothing, because that is a fact about her.
+      if (step.offered) rungs.set(verb, null);
+      else if (step.reasonKey === 'bond.block.tooFast' && !rungs.has(verb)) rungs.set(verb, step.reasonKey);
     }
+    for (const [verb, blocked] of rungs) add(verb, blocked ?? undefined);
 
     // Answering what somebody did to you. The half of every relationship that
     // moves the ANSWERER's own feelings, and without it on the board a player

@@ -29,7 +29,8 @@ import type {
   WorldEvent,
   WorldTime,
 } from '../core/types.ts';
-import { PHASES } from '../core/types.ts';
+import { DAYS_PER_YEAR, FOUNDING_YEAR_AD, PHASES } from '../core/types.ts';
+import { ensureShockTables } from './shocks.ts';
 import { clamp, clamp01, makeIdGen, makeRng, type Rng } from '../core/util.ts';
 import {
   activeBrawlAt, answered, brawlOf, callToAnswer, combatCapacity, drank,
@@ -48,6 +49,8 @@ import {
   starvationOf,
   workedAShift,
   FOOD_VALUE,
+  MAX_RESERVE,
+  HUNGRY_ENOUGH,
   canEat,
 } from './survival.ts';
 import { heardThat, sawThat, socialKnowledge, whatTheyThink } from '../agent/beliefs.ts';
@@ -68,6 +71,7 @@ import {
 } from './estate.ts';
 import {
   MAINTENANCE_COIN,
+  WORKING_AGE,
   acknowledge,
   conceive,
   householdOf,
@@ -91,6 +95,7 @@ import {
   recordTheft,
   strongestCaseAgainst,
   suspect as suspectOf,
+  disreputeOf,
 } from './crime.ts';
 import { herdAt, slaughter as slaughterBeast, tended, tendingCost } from './livestock.ts';
 import {
@@ -118,6 +123,7 @@ import {
   willAcceptOffer,
 } from './employment.ts';
 import {
+  ADULT_AGE,
   applyFeeling,
   attemptRung,
   bondBetween,
@@ -127,6 +133,7 @@ import {
   feelingDelta,
   getRelationship,
   kinOf,
+  learnedIllOf,
   romanticallyCompatible,
   type Stimulus,
 } from './relationships.ts';
@@ -174,6 +181,9 @@ export class World {
   private counters = new Map<string, () => string>();
 
   constructor(db: DB) {
+    // The sky exists from the first request, not from the first dawn: /api/news read
+    // `sky` on a fresh world before the shock layer had run once and answered 500.
+    ensureShockTables(db);
     this.db = db;
     const w = one<{ rng_state: number }>(db, 'SELECT rng_state FROM world WHERE id = 1');
     this.rng = makeRng(w ? w.rng_state : 1);
@@ -220,9 +230,15 @@ export class World {
   }
 
   time(tick = this.tick): WorldTime {
+    // The single place a tick becomes a date. Fifteen call sites used to
+    // recompute the day by hand and one computed the year; the year is what
+    // the player asked to see, and it is built here or nowhere.
+    const day = Math.floor(tick / PHASES.length) + 1;
     return {
       tick,
-      day: Math.floor(tick / PHASES.length) + 1,
+      day,
+      dayOfYear: ((day - 1) % DAYS_PER_YEAR) + 1,
+      year: FOUNDING_YEAR_AD + Math.floor((day - 1) / DAYS_PER_YEAR),
       phase: PHASES[tick % PHASES.length] as Phase,
     };
   }
@@ -676,8 +692,13 @@ export class World {
    * written when acts committed - it never infers. When an edge is missing the
    * answer is "we do not know", not a plausible invented story.
    */
-  why(eventId: ID, maxDepth = 6): { event: WorldEvent; kind: string; depth: number }[] {
-    const out: { event: WorldEvent; kind: string; depth: number }[] = [];
+  /**
+   * The causes behind an event, breadth-first. `via` is the event each cause
+   * was reached THROUGH - the child on the edge - so a caller who must hide
+   * one cause can drop what hangs from it and nothing else.
+   */
+  why(eventId: ID, maxDepth = 6): { event: WorldEvent; kind: string; depth: number; via: ID }[] {
+    const out: { event: WorldEvent; kind: string; depth: number; via: ID }[] = [];
     const seen = new Set<string>([eventId]);
     let frontier = [{ id: eventId, depth: 0 }];
     while (frontier.length > 0) {
@@ -694,7 +715,7 @@ export class World {
           seen.add(p.parent_id);
           const ev = this.event(p.parent_id);
           if (!ev) continue;
-          out.push({ event: ev, kind: p.kind, depth: f.depth + 1 });
+          out.push({ event: ev, kind: p.kind, depth: f.depth + 1, via: f.id });
           next.push({ id: p.parent_id, depth: f.depth + 1 });
         }
       }
@@ -757,6 +778,16 @@ const PREFIX_TABLE: Record<string, string> = {
   goal: 'goals',
   claim: 'claims',
   emp: 'employment',
+  // A COMMISSION IS A ROW LIKE ANY OTHER, AND IT WAS THE ONE PREFIX MISSING
+  // FROM THIS TABLE.
+  //
+  // Without a table to prime from, the counter for `com` started at nought on
+  // every process start, so the first public works after a restart tried to
+  // insert `com_00001` over a commission the parish had already ordered. That
+  // threw UNIQUE, and the throw took the whole dawn phase with it - wages,
+  // starvation, spoilage, relief and births all went undone that morning
+  // because the bailiff wanted a better chapel.
+  com: 'commissions',
 };
 
 function mapChar(r: CharRow): Character {
@@ -809,6 +840,33 @@ export function computeSalience(actionWeight: number, actor: Character | null): 
 // Execution. This is the only place world state ever changes.
 // ---------------------------------------------------------------------------
 
+/**
+ * HOW OLD YOU HAVE TO BE, by verb. Two thresholds, and they mean different
+ * things.
+ *
+ * TWELVE is a body: a pair of hands that can hold a scythe, carry a sack out
+ * of somebody's store, water a herd or land a blow. It is `WORKING_AGE`, the
+ * same number the household model already uses to decide who fills the larder
+ * and who only eats from it, so a child who may not work is exactly a child who
+ * is still kept.
+ *
+ * EIGHTEEN is a place in the parish. An office and a voice at the count are the
+ * franchise, and the franchise is the one thing in this village that a person
+ * has to come of age for. `ADULT_AGE` already says so for marriage.
+ *
+ * Everything absent from this table is open to anybody old enough to have an
+ * intention at all: a child may walk, rest, eat, speak, gather flowers, buy
+ * bread and be given things, which is a childhood rather than a statue.
+ */
+export const AGE_GATE: Record<string, number> = {
+  work: WORKING_AGE,
+  tend: WORKING_AGE,
+  steal: WORKING_AGE,
+  assault: WORKING_AGE,
+  claim_office: ADULT_AGE,
+  support: ADULT_AGE,
+};
+
 export function execute(world: World, intent: ActionIntent): ExecResult {
   const shape = validateShape({ actorId: intent.actorId, type: intent.type, params: intent.params });
   if (!shape.ok) return { ok: false, code: shape.code, reason: shape.reason };
@@ -816,8 +874,26 @@ export function execute(world: World, intent: ActionIntent): ExecResult {
 
   const actor = world.character(intent.actorId);
   if (!actor || !actor.alive) return { ok: false, code: 'no_actor', reason: 'No such living character.' };
-  if (actor.busyUntilTick > world.tick) {
+  if (actor.busyUntilTick > world.tick && intent.type !== 'hasten') {
+    // `hasten` is the one act that must pass this gate - it EXISTS to end the
+    // busy state, and the gate was refusing it with "Něco děláš".
     return { ok: false, code: 'busy', reason: `${actor.name} is occupied until tick ${actor.busyUntilTick}.` };
+  }
+
+  // A CHILD IS NOT A SMALL ADULT.
+  //
+  // Nothing anywhere asked how old an actor was. `canWork` has said twelve
+  // since the day it was written and had no caller, so a child of eight months
+  // put in a shift on the North Field and was paid for it - and would have
+  // stolen, thrown a punch, claimed an office and cast a ballot on the same
+  // terms as anybody.
+  //
+  // It belongs here rather than in the affordance list because this is the
+  // boundary (ADR-0007): it has to hold for a person in a child's body exactly
+  // as it holds for a native mind, and an affordance is only a suggestion.
+  const gate = AGE_GATE[intent.type];
+  if (gate !== undefined && actor.age < gate) {
+    return { ok: false, code: 'too_young', reason: `${actor.name} is too young for that.` };
   }
 
   if (def.requiresCoPresence) {
@@ -1054,7 +1130,10 @@ function maybeAdvanceBond(world: World, aId: ID, bId: ID, triggerEventId: ID): v
  */
 function publish(
   world: World,
-  kind: 'works_for' | 'skimmed' | 'stole',
+  // `unfaithful` was already being published here and was not in this union.
+  // Nothing complained: the project runs `.ts` through Node's type stripping
+  // and has no typecheck step, so this list is documentation, not a check.
+  kind: 'works_for' | 'skimmed' | 'stole' | 'unfaithful',
   subject: ID,
   object: string | null,
   value: number,
@@ -1088,6 +1167,58 @@ function takeFromLand(world: World, place: Place, want: number, extracting: bool
     place.yieldPool = Math.max(0, place.yieldPool - got);
   }
   return Math.round(got * 100) / 100;
+}
+
+/**
+ * The least anybody would bother to swallow. Below this a holding is rounding
+ * dust left by a toll or a morning's damp, not a meal.
+ */
+const CRUMB = 0.05;
+
+/**
+ * WHAT A PORTION PUTS BACK.
+ *
+ * `ate` stays the one writer of a food reserve and it books a WHOLE unit,
+ * which is right for a loaf and wrong for the six tenths of one that a toll,
+ * a wage in kind or a week of damp actually leaves in somebody's bag. A part
+ * portion feeds a person in proportion, against the same cap, and nothing else
+ * about eating changes.
+ */
+function mealOf(world: World, actor: Character, good: Good, portion: number): number {
+  if (portion >= 1) return ate(world.db, actor.id, good, world.tick);
+  const worth = (FOOD_VALUE[good] ?? 0) * portion;
+  const before = actor.foodDays ?? 0;
+  const after = Math.min(MAX_RESERVE, before + worth);
+  run(world.db, 'UPDATE characters SET food_days = ? WHERE id = ?', after, actor.id);
+  return Math.round((after - before) * 10) / 10;
+}
+
+/**
+ * BEING FED, BY WHATEVER ROUTE.
+ *
+ * A person carries two hungers. `food_days` is the larder the body burns
+ * through; `needs.hunger` is the one the mind acts on and speaks from. Only the
+ * `eat` handler ever moved the second, so anybody fed any OTHER way ended up
+ * with a full reserve and a starving mind - and went on saying so, because the
+ * speech dossier reads `needs.hunger` while the client reads `food_days`.
+ *
+ * Observed: a woman handed three loaves answered every question about a wedding
+ * by saying her stomach was louder than any talk of one. She was carrying the
+ * bread while she said it.
+ *
+ * Both move here, together. A second way to be fed added later gets it right by
+ * default instead of quietly reopening the gap.
+ */
+function nourish(world: World, who: Character, good: Good, portion: number): number {
+  const needs = { ...who.needs };
+  // A substantial meal against a thin one, read off what it is actually worth
+  // rather than off a second list of names - and a part portion fills a person
+  // only as far as it goes.
+  needs.hunger = clamp01(
+    (needs.hunger ?? 0) - ((FOOD_VALUE[good] ?? 1) >= 2 ? 0.6 : 0.35) * portion,
+  );
+  world.saveNeeds(who.id, needs);
+  return mealOf(world, who, good, portion);
 }
 
 
@@ -1274,17 +1405,40 @@ function applyConsequences(
         }
         break;
       }
-      case 'infidelity':
+      case 'infidelity': {
         // When it is known, the village may say so. When it is NOT known, we
         // write nothing anybody can read - the world knows and the spouse does
         // not, and that gap is the point.
-        if (c.known) publish(world, 'unfaithful', String(c.unfaithful ?? ''), null, 1, eventId);
-        break;
-      case 'gossip':
-        if (c.teller) {
-          sawThat(world, String(c.teller), 'unfaithful', String(c.about ?? ''), null, Number(c.strength ?? 0.5));
+        //
+        // NOBODY HAS EVER WITNESSED ONE. `publish` takes a PLACE sixth and was
+        // handed the event id, so it swept `charactersAt(<an event id>)` - zero
+        // people, every time, since the day it was written. The one fact the
+        // village most wants to pass around was published to an empty room.
+        //
+        // The witnesses are whoever stood where it happened, so ask the event
+        // where that was. No place recorded means no room and no witnesses,
+        // which is the honest answer rather than a guessed one.
+        const where = eventId ? (world.event(eventId)?.placeId ?? null) : null;
+        if (c.known && where) {
+          publish(world, 'unfaithful', String(c.unfaithful ?? ''), null, 1, where);
         }
         break;
+      }
+      case 'gossip': {
+        // `about` IS A PAIR, and `String([a, b])` is `"ch_hale,ch_dren"`.
+        //
+        // The proposition takes the two of them apart - who, and with whom -
+        // so a comma-joined string was a subject naming nobody. Every belief
+        // this ever wrote was about a person who does not exist, which is why
+        // none of them could be matched against a name, told to anyone, or
+        // acted on. The consequence declares `about: [ID, ID]`; the compiler
+        // never checked because this project has no typecheck step.
+        const pair = Array.isArray(c.about) ? (c.about as ID[]) : [];
+        if (c.teller && pair.length === 2) {
+          sawThat(world, String(c.teller), 'unfaithful', pair[0]!, pair[1]!, Number(c.strength ?? 0.5));
+        }
+        break;
+      }
       case 'conception':
         // The event was emitted and nothing carried it. A pregnancy is a state
         // a woman is IN for nine months, not a line in a log - it shows, it
@@ -1603,6 +1757,23 @@ const HANDLERS: Record<string, Handler> = {
       const payer = world.character(p.characterId);
       if (!payer) continue;
       const hurt = clamp01(p.paid / Math.max(1, payer.coin + p.paid));
+      // THE TAX LEAVES A RECEIPT. John lost ten coin and only learned it by
+      // counting his purse - the levy was one public sentence with no line in
+      // anybody's own stream. Every payer now gets a targeted event, so
+      // "Co udělali tobě" says who took what and by what right.
+      world.emit(
+        {
+          type: 'Taxed',
+          placeId: payer.placeId,
+          actorId: actor.id,
+          targetId: p.characterId,
+          visibility: 'local',
+          salience: Math.min(0.75, 0.35 + hurt * 0.5),
+          textKey: 'ev.taxedYou',
+          textParams: { actor: actor.name, target: payer.name, coin: Math.round(p.paid * 10) / 10, rate: Math.round(rate * 100) },
+        },
+        [{ parentId: eventId, kind: 'triggered_by', weight: 1 }],
+      );
       react(
         world,
         p.characterId,
@@ -2014,7 +2185,58 @@ const HANDLERS: Record<string, Handler> = {
     if (!held) return { ok: false, code: 'nothing_to_tell', reason: 'You do not believe anything of the sort.' };
 
     const trust = getRelationship(world.db, to.id, actor.id).dims.trust;
-    const landed = heardThat(world, to.id, actor.id, held.propositionId, held.value, trust);
+
+    // A CLAIM IS NOT A BELIEF AND NOT A FACT (ADR-0016, I-3).
+    //
+    // Until now a telling left no trace of itself: the hearer's belief moved
+    // and the statement that moved it vanished, so "Josef says Vaclav is
+    // unfaithful" could only ever be stored as "Vaclav is unfaithful". A
+    // village that cannot hold the difference has no attribution, no way to
+    // trace a story back, and nowhere to record a lie when `lie` arrives -
+    // `deceptive` is the column that waits for it.
+    //
+    // The row is written BEFORE the hearing and independently of it. A
+    // statement was made whether or not it was believed: `heardThat` may well
+    // refuse it as weaker than what the hearer already saw, and the claim
+    // still happened.
+    const claimId = world.nextId('claim');
+    run(
+      world.db,
+      `INSERT INTO claims (id, proposition_id, value, asserted_by, heard_from, confidence, deceptive, hops, created_tick)
+       VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?)`,
+      claimId,
+      held.propositionId,
+      held.value,
+      actor.id,
+      // Who the speaker had it from. NULL means they saw it themselves.
+      held.sourceCharacterId,
+      held.confidence,
+      // Distance from the witness at the moment of asserting; the hearer's
+      // belief lands one further out than this.
+      held.hops,
+      world.tick,
+    );
+    // `messages.claim_id` has had a column and no writer since ADR-0002. The
+    // text stays empty on purpose: what was said in words is the voice layer's
+    // business and the model may not author the record of a fact (I-2). This
+    // row is the utterance's identity, not its wording, and it is already
+    // delivered because it was said to the man's face.
+    run(
+      world.db,
+      `INSERT INTO messages (id, from_id, to_id, text, register, claim_id, sent_tick, deliver_tick, delivered, spoken)
+       VALUES (?, ?, ?, '', 'plain', ?, ?, ?, 1, 1)`,
+      world.nextId('msg'), actor.id, to.id, claimId, world.tick, world.tick,
+    );
+
+    // What he already made of it, before this mouth. A second telling of a
+    // story he half believed is worth the difference and not the whole of it.
+    const before = whatTheyThink(world, to.id, held.propositionId);
+
+    // The hearer inherits the speaker's doubt and their own distrust, and the
+    // story is one mouth further from whoever saw it than it was a moment ago.
+    const landed = heardThat(
+      world, to.id, actor.id, held.propositionId, held.value, trust, held.confidence, held.hops,
+    );
 
     const subject = world.character(held.subject);
     const object = held.object ? world.character(held.object) : null;
@@ -2034,11 +2256,51 @@ const HANDLERS: Record<string, Handler> = {
         salience,
         textKey: held.kind === 'works_for' ? 'ev.gossipWorksFor' : 'ev.gossip',
         textParams: params,
-        payload: { proposition: held.propositionId, landed, confidence: held.confidence },
+        // Everything here describes the claim AS SPOKEN - the teller's own
+        // confidence and the teller's own distance from whoever saw it. What
+        // the hearer ended up holding is on their belief row, not in this
+        // payload, and mixing the two frames would make `voiceRumour` render a
+        // witness as a man repeating something he was told.
+        payload: {
+          proposition: held.propositionId,
+          claim: claimId,
+          landed,
+          confidence: held.confidence,
+          hops: held.hops,
+        },
       },
       causes,
     );
     react(world, to.id, actor.id, { kind: 'converse', register: 'plain' }, eventId);
+
+    // AND WHAT IT COSTS TO HAVE HEARD IT.
+    //
+    // Read back off the hearer's own row rather than off the claim: what he
+    // ended up holding is his, and it is the credence he actually arrived at
+    // - the speaker's doubt, his own distrust of that mouth, and the distance
+    // from whoever saw the thing - that decides how far his feeling moves.
+    //
+    // A `stole` proposition can name the man who was ROBBED rather than the
+    // one who took it, at value 0: the owner counting his stores short and
+    // not knowing whose hand it was (`steal`, below). So which WAY it points
+    // is read before any of this is treated as a charge, or every robbed man
+    // in the village ends up with the parish against him. That two-sided form
+    // is `stole`'s alone; every other kind here is written as a strength
+    // between 0 and 1 - an `unfaithful` a witness rated 0.45 is a charge, and
+    // testing it against the middle would quietly throw it away.
+    //
+    // The telling is the cause and is passed as one, so the shift is on the
+    // relationship's own `last_cause` and answerable later without anybody
+    // reconstructing it (I-6).
+    const heldNow = landed ? whatTheyThink(world, to.id, held.propositionId) : null;
+    const accuses = heldNow && (held.kind === 'stole' ? heldNow.value > 0.5 : heldNow.value > 0);
+    if (heldNow && accuses && subject) {
+      learnedIllOf(
+        world.db, to.id, subject.id, held.kind,
+        heldNow.confidence - (before ? before.confidence : 0),
+        eventId, world.tick,
+      );
+    }
     return ok(eventId, held.kind === 'works_for' ? 'ev.gossipWorksFor' : 'ev.gossip', params);
   },
 
@@ -2105,18 +2367,57 @@ const HANDLERS: Record<string, Handler> = {
     // constant standing between a cold oven and the man who would have fetched
     // the wood: 41 refusals in forty days, most of them for no reason but that
     // the two had not spoken before.
+    // AND WHAT THE MASTER HAS HEARD ABOUT THE MAN AT HIS DOOR.
+    //
+    // "The parish takes your coin; the baker simply never employs you again,
+    // and that is worse" - crime.ts has said so since it was written, and
+    // this is the baker. `disreputeOf` is the master's own suspicion plus
+    // whatever he has been told, each piece counted at the credence HE holds
+    // it at: a thing he saw shuts the door, a thing at the third remove
+    // barely leans on it, and he may be entirely wrong about the man.
+    //
+    // Need opens what reputation shuts, which is the same rule the line above
+    // already lives by. A master whose works cannot run will overlook a great
+    // deal; a master with a full yard will not overlook much. Nobody's
+    // beliefs are read but the master's own (I-1), and the asker is refused
+    // by exactly this rule whether he is a native or a person (I-4).
+    //
+    // Where the bar sits matters, because this is a gate and not a weight:
+    // past it a doubt behaves like a certainty. At 0.55 a thing the master SAW
+    // shuts the door (a witnessed skim is 0.80, a witnessed theft leaves a
+    // suspicion of 0.9), and one rumour he half credits does not - it takes a
+    // second mouth, or a great deal of trust in the first. Being widely
+    // believed to have stolen is what costs a man his work; being mentioned
+    // once is not.
+    const ill = disreputeOf(world.db, asked.id, actor.id);
+    const overlook = 0.55 + shortOf * 0.25;
+
     const willing =
       room &&
       wage >= 1 &&
       asked.coin >= wage * 3 &&
       rel.trust > -0.2 &&
       rel.affection > -0.25 &&
+      ill.weight < overlook &&
       (rel.familiarity > 0.1 || asked.standing > 0.55 || shortOf > 0);
 
     const params = { actor: actor.name, target: asked.name, place: place.name };
     if (!willing) {
+      // WHY he would not have you. A refusal with no reason attached is a
+      // world in which nothing can be learned from being turned away, and
+      // this is the one refusal in the labour market that is about the man
+      // rather than about the purse.
+      const why = !room
+        ? 'no_room'
+        : wage < 1 || asked.coin < wage * 3
+          ? 'cannot_pay'
+          : ill.weight >= overlook
+            ? 'ill_repute'
+            : rel.trust <= -0.2 || rel.affection <= -0.25
+              ? 'bad_blood'
+              : 'does_not_know_you';
       const eventId = world.emit(
-        { type: 'WorkRefused', placeId: place.id, actorId: actor.id, targetId: asked.id, visibility: 'local', salience, textKey: 'ev.workRefused', textParams: params },
+        { type: 'WorkRefused', placeId: place.id, actorId: actor.id, targetId: asked.id, visibility: 'local', salience, textKey: 'ev.workRefused', textParams: params, payload: { reason: why } },
         causes,
       );
       react(world, actor.id, asked.id, { kind: 'refuse' }, eventId, {
@@ -2193,10 +2494,51 @@ const HANDLERS: Record<string, Handler> = {
     );
   },
 
+  /**
+   * COMFORT FOR COIN (Jan, 2026-08-29: an hour of enforced idleness is a dead
+   * game). Only a REST can be hastened - its benefit landed up front and this
+   * buys back the remaining time at 2 coin a phase. Work is never bought out:
+   * its busy tail IS the production time. The coin lands with the keeper of
+   * the roof, or the parish treasury under the open sky.
+   */
+  hasten: ({ world, actor, salience, causes }) => {
+    if (actor.busyWith !== 'rest' || actor.busyUntilTick <= world.tick) {
+      return { ok: false, code: 'nothing_to_hasten', reason: 'Nothing worth paying to shorten.' };
+    }
+    const phases = Math.max(1, actor.busyUntilTick - world.tick);
+    const price = phases * 2;
+    if (actor.coin < price) return { ok: false, code: 'no_coin', reason: `Comfort costs ${price} coin.` };
+    const place = world.place(actor.placeId);
+    world.addCoin(actor.id, -price);
+    if (place?.ownerId && place.ownerId !== actor.id) world.addCoin(place.ownerId, price);
+    else run(world.db, 'UPDATE world SET treasury = treasury + ? WHERE id = 1', price);
+    world.setBusy(actor.id, world.tick, null);
+    const params = { actor: actor.name, coin: price };
+    return ok(
+      world.emit(
+        { type: 'Hastened', placeId: actor.placeId, actorId: actor.id, visibility: 'private', salience, textKey: 'ev.hastened', textParams: params },
+        causes,
+      ),
+      'ev.hastened', params,
+    );
+  },
+
   rest: ({ world, actor, salience, causes }) => {
     const needs = { ...actor.needs };
     needs.safety = clamp01((needs.safety ?? 0) - 0.15);
     world.saveNeeds(actor.id, needs);
+    // REST REPAIRS THE BODY, not just the nerves. Condition feeds work output
+    // and the fight ladder, and until now nothing in the world ever raised
+    // it - a phase of rest is worth 8 points, a night's rest 12, capped at
+    // 100. (Jan asked what resting is FOR; now it is for something.)
+    const night = world.time().phase === 'night';
+    run(
+      world.db,
+      // Condition lives on 0..1 (the first version wrote +8 on that scale,
+      // which would have been a full miracle cure per nap).
+      'UPDATE characters SET condition = MIN(1, COALESCE(condition, 0.5) + ?) WHERE id = ?',
+      night ? 0.12 : 0.08, actor.id,
+    );
     const params = { actor: actor.name };
     return ok(
       world.emit(
@@ -2217,16 +2559,20 @@ const HANDLERS: Record<string, Handler> = {
     // refused. `canEat` is the one place that knows.
     const preferred = intent.params.good ? (String(intent.params.good) as Good) : null;
     const order: Good[] = (preferred ? [preferred, ...EDIBLE] : EDIBLE).filter((g) => canEat(g));
-    const found = order.find((g) => world.stock(actor.id, g) >= 1);
+    // HALF A LOAF IS A MEAL, and the world used to say it was nothing at all.
+    //
+    // Almost nothing in a bag stays a whole number: a toll takes 0.45 of a
+    // shift, damp takes a twentieth of a heap every morning, a wage in kind is
+    // paid in whatever the reference divides into. So people ended up holding
+    // 0.6 of a loaf and starved beside it, because eating asked for a whole
+    // one. You eat what is there, and it feeds you as far as it goes.
+    const found = order.find((g) => world.stock(actor.id, g) >= CRUMB);
     if (!found) return { ok: false, code: 'no_food', reason: `${actor.name} has nothing to eat.` };
-    world.addStock(actor.id, found, -1);
-    const needs = { ...actor.needs };
-    // A substantial meal against a thin one, read off what it is actually
-    // worth rather than off a second list of names.
-    needs.hunger = clamp01((needs.hunger ?? 0) - ((FOOD_VALUE[found] ?? 1) >= 2 ? 0.6 : 0.35));
-    world.saveNeeds(actor.id, needs);
-    // A meal puts days back, whoever the bread belonged to.
-    const gained = ate(world.db, actor.id, found, world.tick);
+    const portion = Math.min(1, Math.round(world.stock(actor.id, found) * 100) / 100);
+    world.addStock(actor.id, found, -portion);
+    // A meal puts days back, whoever the bread belonged to - and quiets the
+    // hunger the mind acts on, which is the same act and must stay one call.
+    const gained = nourish(world, actor, found, portion);
     // Ale is food AND courage. The drinks table is what turns a tavern
     // evening into a tavern brawl - and a bad defence an hour later.
     if (found === 'ale') drank(world.db, actor.id, world.tick);
@@ -3248,6 +3594,24 @@ const HANDLERS: Record<string, Handler> = {
       world.addCoin(to.id, coin);
     }
 
+    // A HUNGRY PERSON HANDED FOOD EATS IT.
+    //
+    // `react.giftHungry` has always said so - "takes it quickly and eats" - and
+    // it was the only thing that happened: the loaf moved into their bag and
+    // nothing else changed. The world was writing a sentence it had not done.
+    //
+    // The same bargain the fifth day of a beating offers, on kinder terms: what
+    // is put in a starving hand goes straight to the mouth. `HUNGRY_ENOUGH` is
+    // the threshold that line already uses, so the picture and the fact agree
+    // by construction rather than by anyone remembering to keep them level.
+    if (good && qty > 0 && canEat(good) && (to.needs.hunger ?? 0) > HUNGRY_ENOUGH) {
+      const portion = Math.min(1, world.stock(to.id, good));
+      if (portion >= CRUMB) {
+        world.addStock(to.id, good, -portion);
+        nourish(world, world.character(to.id) ?? to, good, portion);
+      }
+    }
+
     // What fraction of everything the giver had did this cost them?
     const giverWealth = Math.max(1, actor.coin + coin);
     const costShare = coin > 0 ? coin / giverWealth : clamp01(qty / 12);
@@ -3869,6 +4233,38 @@ const HANDLERS: Record<string, Handler> = {
       { type: 'PaidForCompany', placeId: actor.placeId, actorId: actor.id, targetId: to.id, visibility: 'private', salience: Math.max(salience, 0.6), textKey: 'ev.paidForCompany', textParams: params, payload: { coin: offered, house: cut } },
       causes,
     );
+
+    // AN HOUR THAT IS ACTUALLY SPENT. Coin left the purse and the world said
+    // one flat sentence back - Jan paid twice and got nothing to be in. The
+    // scene is written the way this world writes everything intimate: the
+    // room, the candles, the screen, the invitation - and then the door
+    // closes, because the world does not depict the act, it simulates what
+    // follows (ADR: constitution). What follows is here: an hour of rest in
+    // a warm room (condition), a need answered, and a face he has now seen.
+    world.emit(
+      {
+        type: 'PrivateHour',
+        placeId: actor.placeId,
+        actorId: to.id,
+        targetId: actor.id,
+        visibility: 'private',
+        salience: 0.7,
+        textKey: 'scene.privateHour',
+        textParams: { actor: to.name },
+      },
+      [{ parentId: eventId, kind: 'triggered_by', weight: 1 }],
+    );
+    const needsAfter = { ...actor.needs };
+    needsAfter.intimacy = clamp01((needsAfter.intimacy ?? 0) - 0.6);
+    needsAfter.belonging = clamp01((needsAfter.belonging ?? 0) - 0.2);
+    world.saveNeeds(actor.id, needsAfter);
+    run(
+      world.db,
+      'UPDATE characters SET condition = MIN(1, COALESCE(condition, 0.5) + 0.1) WHERE id = ?',
+      actor.id,
+    );
+    // An hour is an hour: he is not free again the same breath.
+    world.setBusy(actor.id, world.tick + 1, 'company');
     // A WOMAN WHO SELLS COMPANY CAN CONCEIVE TOO.
     //
     // Less often than a wife, and the reason is not biology: somebody whose
@@ -3944,6 +4340,37 @@ const HANDLERS: Record<string, Handler> = {
       causes,
     );
     react(world, to.id, actor.id, { kind: 'converse', register: 'plain' }, eventId);
+
+    // ASKING ABOUT A PERSON GETS AN ANSWER ABOUT THE PERSON. Jan asked Bela
+    // about Noir and got a flash of nothing - the world knew what Bela thinks
+    // of Noir and never said it. If the subject names somebody the asked one
+    // can place, they answer with THEIR impression (their belief, not truth),
+    // and whether that somebody is standing in the same room right now.
+    const subjLower = subject.trim().toLowerCase();
+    const about = world.livingCharacters().find(
+      (c) => c.id !== actor.id && c.id !== to.id &&
+        (c.name.toLowerCase() === subjLower || c.name.toLowerCase().split(' ')[0] === subjLower || c.id === subject),
+    );
+    if (about) {
+      const relTo = getRelationship(world.db, to.id, about.id);
+      const bondTA = bondBetween(world.db, to.id, about.id);
+      const impression = impressionKey(relTo, bondTA && bondTA.publicKnowledge ? bondTA.kind : null);
+      const hereNow = about.placeId === to.placeId;
+      world.emit(
+        {
+          type: 'Reacted',
+          placeId: to.placeId,
+          actorId: to.id,
+          targetId: actor.id,
+          visibility: 'local',
+          salience: 0.4,
+          textKey: hereNow ? 'say.aboutHere' : 'say.aboutKnown',
+          textParams: { actor: to.name, name: about.name, impression },
+          payload: { to: actor.id, shiftKey: null, shiftParams: {} },
+        },
+        [{ parentId: eventId, kind: 'triggered_by', weight: 1 }],
+      );
+    }
     return ok(eventId, 'ev.asked', params);
   },
 
@@ -4440,26 +4867,45 @@ const HANDLERS: Record<string, Handler> = {
     const FOUND_COST = 80;
     if (coin < FOUND_COST) return { ok: false, code: 'too_cheap', reason: `Needs at least ${FOUND_COST} coin.` };
     if (actor.coin < coin) return { ok: false, code: 'no_coin', reason: 'Not enough coin.' };
-    const allowed = ['library', 'tavern', 'bakery', 'granary', 'church', 'cafe'];
-    const placeKind = allowed.includes(kind) ? kind : 'library';
+    // ANY VALIDATED BUILDING TYPE except the ones that are offices of the
+    // village itself. The old hardcoded six predates the content tables.
+    const types = all<{ id: string }>(world.db, 'SELECT id FROM building_types').map((r) => r.id);
+    const forbidden = new Set(['square', 'manor', 'retreat', 'house']);
+    const placeKind = types.includes(kind) && !forbidden.has(kind) ? kind : 'library';
+    // WHERE IT STANDS is the founder's choice: phases=1 is next door, 2-3 is
+    // the near countryside ("blízké okolí") - the road is laid with the walls.
+    const phases = Math.max(1, Math.min(4, Math.round(num(intent.params.phases, 1))));
     world.addCoin(actor.id, -coin);
     const pid = world.nextId('pl');
+    // GROUND BOUGHT IS STILL GROUND, and it has to be able to run out.
+    //
+    // A founded place used to be written with no acreage and no standing crop,
+    // which put `yield_cap` at nought - and nought is precisely how the world
+    // says "this place is unbounded". So eighty coin bought a field that
+    // yielded for ever: twelve shifts lifted 75.7 sacks out of a crop that
+    // never moved off zero, and the whole scarcity model was purchasable by
+    // anybody with a purse.
+    const land = FOUNDED_LAND[placeKind];
     run(
       world.db,
-      'INSERT INTO places (id, name, kind, region, owner_id, toll, work_slots) VALUES (?, ?, ?, ?, ?, 0, 2)',
+      `INSERT INTO places (id, name, kind, region, owner_id, toll, work_slots,
+                           hectares, yield_pool, yield_regen, yield_cap)
+       VALUES (?, ?, ?, ?, ?, 0, 2, ?, ?, ?, ?)`,
       pid,
       name,
       placeKind,
       world.place(actor.placeId)?.region ?? 'village',
       actor.id,
+      land ? land.hectares : 0,
+      land ? land.cap : 0,
+      land ? land.regen : 0,
+      land ? land.cap : 0,
     );
     run(
       world.db,
-      'INSERT OR IGNORE INTO routes (from_id, to_id, phases) VALUES (?, ?, 1), (?, ?, 1)',
-      actor.placeId,
-      pid,
-      pid,
-      actor.placeId,
+      'INSERT OR IGNORE INTO routes (from_id, to_id, phases) VALUES (?, ?, ?), (?, ?, ?)',
+      actor.placeId, pid, phases,
+      pid, actor.placeId, phases,
     );
     world.setTruth('owns', actor.id, pid, 1);
     world.addStanding(actor.id, 0.22);
@@ -4503,13 +4949,47 @@ const HANDLERS: Record<string, Handler> = {
   },
 };
 
+/**
+ * WHAT A NEWLY FOUNDED PIECE OF GROUND HOLDS.
+ *
+ * The seed is the reference: `src/seed/village.ts` gives every extraction site
+ * either an acreage (a field, sown once a year by `turnTheYear` and gone when
+ * it is reaped) or a pool with a trickle back (woodland, the well, the quarry -
+ * `landRecovers` refills only ground with no hectares). Founded land is written
+ * the same way or it is not the same world.
+ *
+ * A field is ONE hectare, which is the smallest piece of ground anybody would
+ * call a field and a fifth of what the two seeded farms hold between them. It
+ * bears a hundred sacks a year - about eighty coin at the reference - so buying
+ * ground is an investment that pays back over a season rather than a purse
+ * turned into an infinite harvest. Everything with no entry here is a building,
+ * not ground, and a building has no crop: the pool stays at nought, which is
+ * how the world says "unbounded" for a mill that makes flour out of grain.
+ */
+const FOUNDED_LAND: Record<string, { hectares: number; cap: number; regen: number }> = {
+  farm: { hectares: 1, cap: 100, regen: 0 },
+  forest: { hectares: 0, cap: 14, regen: 3 },
+  well: { hectares: 0, cap: 30, regen: 10 },
+  quarry: { hectares: 0, cap: 10, regen: 2 },
+  // Nothing in the seed sinks a shaft, so a mine takes the quarry's numbers:
+  // it is the same rock and the same two units a shift.
+  mine: { hectares: 0, cap: 10, regen: 2 },
+};
+
 /** Short chains on purpose: pressure comes from single points of failure. */
 /**
  * Everything a person can eat, in the order they would reach for it. The
  * VALUES live in `wages.ts` and are asked for through `canEat`; this is only
  * the order of preference.
+ *
+ * GRAIN BELONGS ON IT, and its absence killed people. `FOOD_DAYS.grain` has
+ * been 1 since porridge was made a meal, `canEat('grain')` says yes, the
+ * parish hands grain out as relief and the granary is full of it - and this
+ * list, the one the filter actually runs over, did not mention it. Three of
+ * four test characters starved to death with grain in their bags. It sits last
+ * because nobody eats raw wheat while there is bread.
  */
-const EDIBLE: Good[] = ['bread', 'meat', 'ale'];
+const EDIBLE: Good[] = ['bread', 'meat', 'ale', 'grain'];
 
 export const RECIPES: Partial<
   Record<string, { inputs: Partial<Record<Good, number>>; outputs: Partial<Record<Good, number>> }>

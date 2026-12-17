@@ -185,6 +185,13 @@ function winterVillage(sacksEach: number): { db: DB; mouths: number } {
   const people = all<{ id: string }>(db, 'SELECT id FROM characters WHERE alive = 1');
   run(db, 'UPDATE characters SET food_days = 3 WHERE alive = 1');
   run(db, "DELETE FROM inventory WHERE good IN ('grain','bread','flour','ale')");
+  // ONE VARIABLE MEANS ONE VARIABLE. The seed lays a parish cushion under the
+  // granary roof before anybody has done anything, and that cushion is two
+  // things this fixture cannot have: grain nobody in the experiment put there,
+  // and roof the villagers can no longer use. Empty the store outright, so
+  // that what is in it afterwards is exactly what this test put in it - and so
+  // the next change to the seed cannot quietly make a winter easier or harder.
+  run(db, 'DELETE FROM granary_stores');
 
   if (sacksEach > 0) {
     // THE GRANARY AS IT STANDS CANNOT HOLD A WINTER, and that is the pressure.
@@ -197,6 +204,11 @@ function winterVillage(sacksEach: number): { db: DB; mouths: number } {
       'a level-one granary must NOT be able to hold the village through a winter',
     );
     run(db, "UPDATE places SET level = 2 WHERE id = 'pl_granary'");
+    assert.ok(
+      capacityOf(2) >= people.length * sacksEach,
+      `the fixture is asking a level-two granary for ${people.length * sacksEach} sacks of room ` +
+        `and it holds ${capacityOf(2)}; a harvest that never got put by proves nothing about winters`,
+    );
     for (const p of people) {
       setStock(db, p.id, 'grain', sacksEach);
       const res = deposit(db, {
@@ -273,6 +285,12 @@ test('a village with stores survives a winter and one without does not', () => {
 
 test('a sack in the granary belongs to whoever put it there, not to whoever owns the roof', () => {
   const db = freshWorld();
+  // Whatever is already under the roof - and the seed lays a parish cushion
+  // there - belongs to whoever it belonged to a moment ago. This test is about
+  // what ONE man's hundred sacks did, so it weighs the store on either side of
+  // the deposit and reads the difference.
+  const keeperBefore = storedFor(db, 'pl_granary', 'ch_bela', 'grain');
+  const parishBefore = parishStore(db, 'pl_granary', 'grain');
   setStock(db, 'ch_hale', 'grain', 100);
   const put = deposit(db, {
     placeId: 'pl_granary', level: 1, keeperId: 'ch_bela',
@@ -289,8 +307,16 @@ test('a sack in the granary belongs to whoever put it there, not to whoever owns
     put.credited > put.taken * 0.9,
     `a granary that keeps a tenth of everything is a swindle, not a store (kept ${put.taken - put.credited})`,
   );
-  assert.equal(storedFor(db, 'pl_granary', 'ch_bela', 'grain'), put.fee);
-  assert.equal(parishStore(db, 'pl_granary', 'grain'), put.tithe);
+  assert.equal(
+    storedFor(db, 'pl_granary', 'ch_bela', 'grain') - keeperBefore,
+    put.fee,
+    'the fee the deposit says it took is the fee that landed in the keeper store',
+  );
+  assert.equal(
+    parishStore(db, 'pl_granary', 'grain') - parishBefore,
+    put.tithe,
+    'and the tithe it says it took is the tithe that reached the parish',
+  );
 
   // And the man who owns the building has no title at all to what is under it.
   const keeperReaching = withdraw(db, {
@@ -316,14 +342,21 @@ test('a sack in the granary belongs to whoever put it there, not to whoever owns
 
 test('the common store is the office to open, and only in a winter is it opened', () => {
   const db = freshWorld();
-  // The parish's own share, however it got there.
+  // The parish's own share, however it got there - laid on top of whatever the
+  // seed already left in the common store, which is why the sixty is counted
+  // as a difference and not as a total.
+  const cushion = parishStore(db, 'pl_granary', 'grain');
   setStock(db, PARISH, 'grain', 60);
   const laid = deposit(db, {
     placeId: 'pl_granary', level: 1, keeperId: 'ch_bela',
     actorId: PARISH, good: 'grain', qty: 60, tick: FIRST_FROST,
   });
   assert.ok(laid.ok && laid.tithe === 0, 'the parish does not tithe itself');
-  assert.equal(parishStore(db, 'pl_granary', 'grain'), 60);
+  assert.equal(
+    parishStore(db, 'pl_granary', 'grain') - cushion,
+    60,
+    'sixty sacks in and sixty sacks credited: the village pays nothing at its own door',
+  );
 
   assert.equal(
     mayWithdraw({ actorId: 'ch_hale', ownerId: PARISH, office: 'none', keeperId: 'ch_bela' }).allowed,
@@ -355,12 +388,21 @@ test('the common store is the office to open, and only in a winter is it opened'
     'the nearest to death is fed first',
   );
 
+  const beforeRelief = parishStore(db, 'pl_granary', 'grain');
   const given = distributeParishRelief(db, {
     placeId: 'pl_granary', keeperId: 'ch_bela', actorId: 'ch_bela',
     office: 'bailiff', tick: DEEP_WINTER,
   });
   assert.ok(given.fed.length > 0);
-  assert.ok(given.left < 60, 'the store is lighter for it');
+  assert.ok(
+    given.left < beforeRelief,
+    `the store is lighter for it: ${beforeRelief} sacks before and ${given.left} after`,
+  );
+  assert.equal(
+    Math.round((beforeRelief - given.left) * 10) / 10,
+    Math.round(given.fed.reduce((sum, f) => sum + f.qty, 0) * 10) / 10,
+    'what the store lost is what the hungry got; relief moves sacks and invents none',
+  );
   const first = given.fed[0];
   assert.equal(stockOf(db, first.characterId, 'grain'), first.qty, 'the sacks reach the hungry man');
 
@@ -383,14 +425,36 @@ test('the granary will not hold more than it holds, and a better one holds more'
   );
   assert.ok(capacityOf(2) >= sacksForTheWinter(34), 'one rung up and the village fits');
 
+  // Fullness is a fact about the LEVEL, not about the number three hundred,
+  // and the roof may already have something under it - the seed's parish
+  // cushion does. What fits is what is free, and what is free is the capacity
+  // of the level less whatever is already lying there.
+  const room = fullness(db, 'pl_granary', 1).free;
+  assert.ok(
+    room > 0 && room < 500,
+    `this test wants a granary with room in it but not room for five hundred, and it has ${room}`,
+  );
   setStock(db, 'ch_hale', 'grain', 500);
   const put = deposit(db, {
     placeId: 'pl_granary', level: 1, keeperId: 'ch_bela',
     actorId: 'ch_hale', good: 'grain', qty: 500, tick: SPRING,
   });
-  assert.ok(put.ok && put.taken === 300, 'only what fits goes in');
-  assert.equal(stockOf(db, 'ch_hale', 'grain'), 200, 'the rest is still in his hands and still his problem');
-  assert.equal(fullness(db, 'pl_granary', 1).free, 0);
+  assert.ok(
+    put.ok && put.taken === room,
+    `only what fits goes in: ${room} sacks of room, and it took ${put.ok ? put.taken : JSON.stringify(put)}`,
+  );
+  assert.equal(
+    stockOf(db, 'ch_hale', 'grain'),
+    500 - room,
+    'the rest is still in his hands and still his problem',
+  );
+  const brim = fullness(db, 'pl_granary', 1);
+  assert.equal(brim.free, 0);
+  assert.equal(
+    brim.held,
+    capacityOf(1),
+    'full to the beams means full to the capacity of the level, whatever that level happens to be',
+  );
 
   const again = deposit(db, {
     placeId: 'pl_granary', level: 1, keeperId: 'ch_bela',
@@ -823,7 +887,12 @@ test('a full store in February is power over an empty one, and nothing at all in
 
 test('the village can be asked, in one number, whether it will see the spring', () => {
   const db = freshWorld();
+  // An empty village is empty everywhere. Food under the granary roof is still
+  // food in the village and the provision number counts it, quite rightly - so
+  // emptying hands is only half of emptying a village, and the store the seed
+  // stocks has to go too or 'bare' is not bare and the assertion says nothing.
   run(db, "DELETE FROM inventory WHERE good IN ('grain','bread','flour')");
+  run(db, 'DELETE FROM granary_stores');
   const bare = villageProvision(db, FIRST_FROST);
   assert.equal(bare.mouths, 34);
   assert.equal(bare.season, 'winter');
