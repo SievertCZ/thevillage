@@ -83,8 +83,17 @@ import { buildContext } from '../visual/context.ts';
 // which arrive percent-encoded and then fail every filesystem check.
 const PUBLIC_DIR = fileURLToPath(new URL('../../public/', import.meta.url));
 
-/** The arrival plates. Beside the art, for the same reason (`visual/render.ts`). */
-const INTRO_DIR = process.env.WORLD_INTRO_DIR || 'data/intro';
+/**
+ * The arrival plates - the story a newcomer is told before the village.
+ *
+ * They are PART OF THE GAME, not of one machine's world: seven painted plates
+ * with their captions burnt in, made once by hand. They used to live in
+ * `data/intro/`, and `data/` is not in the repository - so a fresh clone on a
+ * second computer had a village and no story. They are tracked in
+ * `assets/intro/` now, found relative to this file (not the working directory),
+ * and travel with the code.
+ */
+const INTRO_DIR = process.env.WORLD_INTRO_DIR || fileURLToPath(new URL('../../assets/intro/', import.meta.url));
 
 /**
  * A LISTENER IS SOMEBODY, NOT A SOCKET.
