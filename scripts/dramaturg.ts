@@ -20,10 +20,12 @@
 
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { loadEnv } from '../src/core/env.ts';
+import { loadSecrets } from '../src/core/vault.ts';
 import { all, one, openDb } from '../src/core/db.ts';
 import { qwenChat, qwenConfigured } from '../src/llm/qwen.ts';
 
 loadEnv();
+await loadSecrets();
 if (!qwenConfigured()) {
   console.error('QWEN_BASE_URL is not set - the dramaturg has nothing to think with.');
   process.exit(1);

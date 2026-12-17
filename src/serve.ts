@@ -5,6 +5,7 @@
 
 import { existsSync, rmSync } from 'node:fs';
 import { loadEnv } from './core/env.ts';
+import { loadSecrets } from './core/vault.ts';
 import { one, openDb, openAccountsDb } from './core/db.ts';
 import { isLocale } from './i18n/index.ts';
 import type { Locale } from './core/types.ts';
@@ -14,6 +15,7 @@ import { startServer } from './adapter/server.ts';
 import { breatheIntoSpeech, qwenConfigured, spinARumour } from './llm/qwen.ts';
 
 loadEnv();
+await loadSecrets();
 
 const args = process.argv.slice(2);
 const flag = (n: string) => args.includes(`--${n}`);
