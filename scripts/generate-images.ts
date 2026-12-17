@@ -42,6 +42,7 @@
 import { copyFileSync, existsSync, mkdirSync, renameSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { loadEnv } from '../src/core/env.ts';
+import { loadSecrets } from '../src/core/vault.ts';
 import { openDb } from '../src/core/db.ts';
 import { World } from '../src/world/engine.ts';
 import { GOODS } from '../src/core/types.ts';
@@ -53,6 +54,7 @@ import { buildContext } from '../src/visual/context.ts';
 import { countImages, listImages, putImage, resolveImage, supersedeImage } from '../src/visual/dataset.ts';
 
 loadEnv();
+await loadSecrets();
 
 const args = process.argv.slice(2);
 const flag = (n: string) => args.includes(`--${n}`);
